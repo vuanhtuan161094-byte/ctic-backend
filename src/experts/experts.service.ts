@@ -389,6 +389,54 @@ export class ExpertsService {
         }));
     }
 
+    // F.04 uses explicitly selected training records, never inferred attendance.
+    async getF04Candidates(title: string, startDate: string) {
+        const safeTitle=title?.trim();
+        if(!safeTitle || safeTitle.length>255 || !/^\d{4}-\d{2}-\d{2}$/.test(startDate ?? '')) {
+            throw new BadRequestException('Nhập chính xác nội dung và ngày bắt đầu đào tạo');
+        }
+        const date=this.parseDate(startDate,'Ngày đào tạo');
+        if(!date || date.toISOString().slice(0,10)!==startDate) throw new BadRequestException('Ngày đào tạo không hợp lệ');
+        const rows=await this.prisma.expert_training_records.findMany({
+            where:{title:safeTitle,start_date:date,status:{not:'CANCELLED'}},
+            orderBy:[{expert:{full_name:'asc'}},{id:'asc'}],take:501,
+            select:{id:true,expert_id:true,title:true,provider:true,start_date:true,end_date:true,delivery_mode:true,status:true,
+                expert:{select:{full_name:true,employee_code:true}}},
+        });
+        if(rows.length>500) throw new BadRequestException('Có quá nhiều hồ sơ trùng tên và ngày; cần phân tách đợt đào tạo');
+        return rows;
+    }
+
+    async prepareF04Draft(trainingIds: string[]) {
+        if(!Array.isArray(trainingIds)||trainingIds.length<1||trainingIds.length>200||new Set(trainingIds).size!==trainingIds.length) {
+            throw new BadRequestException('Chọn từ 1 đến 200 hồ sơ đào tạo không trùng nhau');
+        }
+        const selected=await this.prisma.expert_training_records.findMany({
+            where:{id:{in:trainingIds},status:{not:'CANCELLED'}},
+            orderBy:[{expert:{full_name:'asc'}},{id:'asc'}],
+            select:{id:true,expert_id:true,title:true,provider:true,start_date:true,end_date:true,delivery_mode:true,
+                expert:{select:{full_name:true,date_of_birth:true,gender:true,job_title:true}}},
+        });
+        if(selected.length!==trainingIds.length) throw new BadRequestException('Hồ sơ đào tạo đã thay đổi, bị hủy hoặc không tồn tại');
+        const key=(r:typeof selected[number])=>JSON.stringify([r.title,r.provider,r.start_date.toISOString(),r.end_date?.toISOString()??null,r.delivery_mode]);
+        if(selected.some(r=>key(r)!==key(selected[0]))||new Set(selected.map(r=>r.expert_id)).size!==selected.length) {
+            throw new BadRequestException('Chỉ chọn một đợt đào tạo có cùng nội dung, thời gian, đơn vị và hình thức; không trùng học viên');
+        }
+        const first=selected[0];
+        const rows=selected.map((r,index)=>{
+            const gender=r.expert.gender?.trim().toLowerCase();
+            const year=r.expert.date_of_birth?.getUTCFullYear().toString()??'';
+            return {row_no:index+1,training_id:r.id,full_name:r.expert.full_name,
+                male_birth_year:['male','nam','m'].includes(gender??'')?year:'',
+                female_birth_year:['female','nữ','nu','f'].includes(gender??'')?year:'',
+                job_title:r.expert.job_title??'',signature:''};
+        });
+        return {form_code:'F.04-P.08',unsigned:true,attendance_verified:false,topic:first.title,
+            start_date:first.start_date.toISOString().slice(0,10),end_date:first.end_date?.toISOString().slice(0,10)??null,
+            provider:first.provider??'',trainer:'',rows,
+            note:'Danh sách dự thảo do người lập chọn. Chưa xác minh tham dự; cần bổ sung người đào tạo, thông tin còn thiếu và chữ ký thực tế.'};
+    }
+
     // F.11 is a read-only snapshot, not a newly approved personnel roster.
     async getF11Register() {
         const today = this.startOfUtcDay();

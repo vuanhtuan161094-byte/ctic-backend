@@ -32,6 +32,7 @@ import { CancelExpertRecordDto } from './dto/cancel-expert-record.dto';
 import { CompleteExpertMonitoringDto } from './dto/complete-expert-monitoring.dto';
 import { CreateExpertMonitoringDto } from './dto/create-expert-monitoring.dto';
 import { CreateExpertTrainingDto } from './dto/create-expert-training.dto';
+import { PrepareF04DraftDto } from './dto/prepare-f04-draft.dto';
 import { EvaluateExpertTrainingDto } from './dto/evaluate-expert-training.dto';
 import { CreateExpertCertificateDto } from './dto/create-expert-certificate.dto';
 import { CreateExpertWorkExperienceDto } from './dto/create-expert-work-experience.dto';
@@ -76,6 +77,22 @@ export class ExpertsController {
         @Query('status') status?: string,
     ): Promise<unknown> {
         return this.expertsService.findAll(search, status);
+    }
+
+    @Get('f04-candidates')
+    @Roles('ADMIN')
+    @Permissions('experts.manage')
+    @ApiOperation({summary:'Tìm hồ sơ đào tạo để lập F.04 dự thảo'})
+    getF04Candidates(@Query('title') title:string,@Query('start_date') startDate:string) {
+        return this.expertsService.getF04Candidates(title,startDate);
+    }
+
+    @Post('f04-draft')
+    @Roles('ADMIN')
+    @Permissions('experts.manage')
+    @ApiOperation({summary:'Lập F.04 chưa ký từ danh sách học viên được chọn'})
+    prepareF04Draft(@Body() dto:PrepareF04DraftDto) {
+        return this.expertsService.prepareF04Draft(dto.training_ids);
     }
 
     @Get('f11-register')
