@@ -15,7 +15,7 @@ function isEvidence(value) {
 }
 function isSha(value) { return typeof value === 'string' && /^[0-9a-f]{40}$/i.test(value); }
 
-function validateP09AcceptanceReport(report) {
+function validateP09AcceptanceReport(report, expected = {}) {
   const failures = [];
   const reject = (condition, key) => { if (!condition) failures.push(key); };
   const env = report?.environment ?? {};
@@ -27,6 +27,8 @@ function validateP09AcceptanceReport(report) {
   reject(env.verified_database_name === env.database_name, 'environment.verified_database_name');
   reject(isSha(env.backend_sha), 'environment.backend_sha');
   reject(isSha(env.frontend_sha), 'environment.frontend_sha');
+  if (expected.backend_sha !== undefined) reject(isSha(expected.backend_sha) && env.backend_sha === expected.backend_sha, 'environment.backend_sha: expected release SHA');
+  if (expected.frontend_sha !== undefined) reject(isSha(expected.frontend_sha) && env.frontend_sha === expected.frontend_sha, 'environment.frontend_sha: expected release SHA');
   reject(isEvidence(env.sql_identity_evidence), 'environment.sql_identity_evidence');
   reject(isEvidence(env.frontend_runtime_evidence), 'environment.frontend_runtime_evidence');
   reject(isEvidence(env.api_runtime_evidence), 'environment.api_runtime_evidence');
@@ -48,6 +50,7 @@ function validateP09AcceptanceReport(report) {
   const repeats = report?.sql_repeatability;
   reject(Array.isArray(repeats) && repeats.length === 2, 'sql_repeatability: 2 runs');
   if (Array.isArray(repeats)) {
+    reject(new Set(repeats.map(run => run?.proof_ref)).size === repeats.length, 'sql_repeatability: distinct run evidence');
     for (let i = 0; i < 2; i += 1) {
       const run = repeats[i] ?? {};
       reject(run.status === 'PASS', `sql_repeatability[${i}].status`);
@@ -86,7 +89,8 @@ if (require.main === module) {
   } else {
     try {
       const report = JSON.parse(fs.readFileSync(filename, 'utf8'));
-      const result = validateP09AcceptanceReport(report);
+      const expected = { backend_sha: process.env.CMP_EXPECTED_BACKEND_SHA ?? '', frontend_sha: process.env.CMP_EXPECTED_FRONTEND_SHA ?? '' };
+      const result = validateP09AcceptanceReport(report, expected);
       console.log(JSON.stringify({ status: result.status, missing_or_invalid: result.failures }, null, 2));
       if (result.status !== 'PASS') process.exitCode = 1;
     } catch {

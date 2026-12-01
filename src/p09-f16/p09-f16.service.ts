@@ -9,6 +9,7 @@ import { DocumentFilesService } from '../document-files/document-files.service';
 import { getStorageConfig, resolveDocumentStoragePath } from '../common/storage-config';
 import { verifyStoredFileIntegrity } from '../common/upload-security';
 import { convertDocxToPdf } from '../common/document-conversion';
+import { renderP09ControlledForm } from '../common/p09-controlled-form';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApproveP09RecognizedListDto, CreateP09RecognizedListDto } from './dto/p09-f16.dto';
 
@@ -162,40 +163,19 @@ export class P09F16Service {
         if (!preparer?.full_name?.trim() || !approver?.full_name?.trim()) {
             throw new ConflictException('Thiếu tên người lập hoặc người phê duyệt để in biểu mẫu F.16');
         }
-        const templateCandidates = [
-            join(__dirname, '..', 'reports', 'templates', 'F.03-P.09.audit-program.template.docx'),
-            join(process.cwd(), 'dist', 'reports', 'templates', 'F.03-P.09.audit-program.template.docx'),
-            join(process.cwd(), 'src', 'reports', 'templates', 'F.03-P.09.audit-program.template.docx'),
-        ];
-        const template = templateCandidates.find(existsSync);
-        const rendererCandidates = [
-            join(__dirname, '..', 'reports', 'runtime', 'p09-f16-builder.cjs'),
-            join(process.cwd(), 'dist', 'reports', 'runtime', 'p09-f16-builder.cjs'),
-            join(process.cwd(), 'src', 'reports', 'runtime', 'p09-f16-builder.cjs'),
-        ];
-        const rendererPath = rendererCandidates.find(existsSync);
-        if (!template || !rendererPath) throw new NotFoundException('Thiếu tài nguyên mẫu F.16');
-        const renderer = require(rendererPath) as {
-            renderF16: (input: {baseTemplatePath: string; outputPath: string; data: Record<string, unknown>}) => string;
-        };
         const directory = getStorageConfig().documentsDirectory;
         mkdirSync(directory, { recursive: true });
         const basename = randomUUID();
         const docxPath = join(directory, basename + '.docx');
         const pdfPath = join(directory, basename + '.pdf');
         try {
-            renderer.renderF16({
-                baseTemplatePath: template,
-                outputPath: docxPath,
-                data: {
-                    organizations: JSON.parse(item.organizations_json),
-                    revision_no: item.revision_no,
-                    preparer_name: preparer.full_name.trim(),
-                    approver_name: approver.full_name.trim(),
-                    prepared_date: item.created_at.toISOString().slice(0, 10),
-                    approved_date: item.approved_at?.toISOString().slice(0, 10) ?? '',
-                },
-            });
+            const organizations = JSON.parse(item.organizations_json) as Array<{name:string;recognition_scope:string}>;
+            const source = await renderP09ControlledForm(this.prisma,'F.16-P.09',docxPath,{
+                revision_no:item.revision_no, signature_required:'CHỜ KÝ / SIGNATURE REQUIRED',
+                preparer_name:preparer.full_name.trim(),approver_name:approver.full_name.trim(),
+                prepared_date:item.created_at.toISOString().slice(0,10),
+                approved_date:item.approved_at?.toISOString().slice(0,10) ?? '',
+            }, organizations.map((org,index)=>({...org,row_no:index+1})));
             if (format === 'pdf') await convertDocxToPdf(docxPath, pdfPath, 600_000);
             const sourcePath = format === 'docx' ? docxPath : pdfPath;
             const saved = await this.documentFiles.registerGenerated({
@@ -208,14 +188,14 @@ export class P09F16Service {
                 mime_type: format === 'docx'
                     ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
                     : 'application/pdf',
-                note: 'Bản hệ thống chưa ký; cần bản scan có chữ ký được xác minh độc lập trước phát hành chính thức.',
+                note: 'Bản hệ thống chưa ký; cần bản scan được xác minh độc lập. Mẫu nguồn: '+source.template_id+'; SHA-256: '+source.sha256,
                 uploaded_by: userId,
             });
             await this.prisma.audit_logs.create({ data: {
                 user_id: userId,
                 action: 'P09_F16_RENDER_UNSIGNED',
                 entity_type: 'p09_f16', entity_id: item.id, outcome: 'SUCCESS',
-                details_json: JSON.stringify({ revision_no: item.revision_no, format, file_id: saved.id }),
+                details_json: JSON.stringify({ revision_no: item.revision_no, format, file_id: saved.id, source_template_id:source.template_id, source_sha256:source.sha256 }),
             }});
             return { form_code: 'F.16-P.09', format, unsigned: true, document: saved };
         } finally {

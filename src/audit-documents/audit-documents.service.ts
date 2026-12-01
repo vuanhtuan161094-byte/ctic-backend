@@ -18,6 +18,7 @@ import { DocumentFilesService } from '../document-files/document-files.service';
 import { getPlatformBranding } from '../common/platform-branding';
 import { getStorageConfig } from '../common/storage-config';
 import { convertDocxToPdf } from '../common/document-conversion';
+import { renderP09ControlledForm } from '../common/p09-controlled-form';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditDocumentQueryContextService } from './audit-document-query-context.service';
@@ -1299,7 +1300,7 @@ export class AuditDocumentsService {
                 requestType: 'audit_note_f08',
                 formCode: 'F.08-P.09',
                 label: 'Ghi chép đánh giá',
-                // Existing approved DOCX ZIP shell; builder replaces its visible body.
+                // F.08 uses the effective controlled source during generation.
                 templateFile: 'F.03-P.09.audit-program.template.docx',
                 entityType: 'audit_plan',
                 entityId: plan.id,
@@ -2899,9 +2900,7 @@ export class AuditDocumentsService {
             );
         }
         const definition = document.definition;
-        const templatePath = this.templatePath(
-            definition.templateFile,
-        );
+        const templatePath = normalizedType === 'audit_note_f08' ? null : this.templatePath(definition.templateFile);
 
         mkdirSync(this.uploadDirectory, {
             recursive: true,
@@ -2919,30 +2918,15 @@ export class AuditDocumentsService {
             pdfStoredName,
         );
 
+        let sourceProvenance = '';
         if (normalizedType === 'audit_note_f08') {
-            const filename = 'p09-f08-builder.cjs';
-            const builderPath = [
-                join(__dirname, '..', 'reports', 'runtime', filename),
-                join(process.cwd(), 'dist', 'reports', 'runtime', filename),
-                join(process.cwd(), 'src', 'reports', 'runtime', filename),
-            ].find((candidate) => existsSync(candidate));
-            if (!builderPath) {
-                throw new NotFoundException('Thiếu bộ tạo biểu mẫu F.08-P.09');
-            }
-            const builder = require(builderPath) as {
-                renderAuditNotesDocx: (input: {
-                    baseTemplatePath: string; outputPath: string;
-                    data: Record<string, unknown>;
-                }) => string;
-            };
-            builder.renderAuditNotesDocx({
-                baseTemplatePath: templatePath,
-                outputPath: docxPath,
-                data: document.snapshot,
-            });
+            const snapshot = document.snapshot as Record<string, unknown>;
+            const source = await renderP09ControlledForm(this.prisma, 'F.08-P.09', docxPath, snapshot,
+                Array.isArray(snapshot.rows) ? snapshot.rows : []);
+            sourceProvenance = ' Mẫu nguồn: ' + source.template_id + '; SHA-256: ' + source.sha256;
         } else {
             templateEngine.renderDocxTemplate({
-                templatePath,
+                templatePath: templatePath!,
                 outputPath: docxPath,
                 data: document.snapshot,
             });
@@ -2976,7 +2960,7 @@ export class AuditDocumentsService {
                         mime_type:
                             'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
                         note:
-                            `${definition.label} sinh tự động từ dữ liệu hệ thống tại thời điểm xuất.`,
+                            `${definition.label} sinh tự động từ dữ liệu hệ thống tại thời điểm xuất.${sourceProvenance}`,
                         uploaded_by: userId ?? null,
                     });
             } else {
@@ -2997,7 +2981,7 @@ export class AuditDocumentsService {
                         absolute_path: pdfPath,
                         mime_type: 'application/pdf',
                         note:
-                            `${definition.label} PDF sinh từ cùng snapshot Word của dữ liệu hệ thống.`,
+                            `${definition.label} PDF sinh từ cùng snapshot Word của dữ liệu hệ thống.${sourceProvenance}`,
                         uploaded_by: userId ?? null,
                     });
             }

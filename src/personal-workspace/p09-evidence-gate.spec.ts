@@ -71,6 +71,12 @@ describe('P09 staging acceptance evidence gate contract', () => {
     ]));
   });
 
+  it('rejects a stale release SHA and reused SQL evidence', () => {
+    const report = completeEvidence();
+    report.sql_repeatability[1].proof_ref = report.sql_repeatability[0].proof_ref;
+    expect(gate.validateP09AcceptanceReport(report, {backend_sha:'c'.repeat(40),frontend_sha:'b'.repeat(40)}).failures)
+      .toEqual(expect.arrayContaining(['environment.backend_sha: expected release SHA','sql_repeatability: distinct run evidence']));
+  });
   it('accepts a fully evidenced, isolated staging report schema', () => {
     expect(gate.validateP09AcceptanceReport(completeEvidence()))
       .toEqual({ status: 'PASS', failures: [] });
