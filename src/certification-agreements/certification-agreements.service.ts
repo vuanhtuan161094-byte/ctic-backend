@@ -212,7 +212,7 @@ export class CertificationAgreementsService {
         catch { throw new ConflictException('Bản ký F.18 không đạt kiểm tra toàn vẹn hoặc không còn trong kho hồ sơ'); }
     }
     async evidenceStatus(id: string) {
-        await this.findOne(id);
+        const agreement=await this.findOne(id);
         const currentFile = await this.prisma.documentFile.findFirst({
             where: {
                 entity_type: 'certification_agreement',
@@ -224,18 +224,18 @@ export class CertificationAgreementsService {
             orderBy: { version_no: 'desc' },
         });
         const approved = await this.prisma.workflow_approvals.findFirst({
-            where: { entity_type: 'P09_F18_SIGNED_EVIDENCE', entity_id: id, status: 'approved' },
+            where: { entity_type: 'P09_F18_SIGNED_EVIDENCE', entity_id: id },
             orderBy: { step_no: 'desc' },
         });
-        let proof: { signed_file_id?: string; sha256?: string } = {};
-        try { proof = JSON.parse(approved?.comment ?? '{}'); } catch { /* invalid legacy proof never passes */ }
+        let proof: { signed_file_id?: string; sha256?: string; agreement_number?:string;customer_id?:string;file_version?:number } = {};
+        try { proof = JSON.parse(approved?.comment ?? '{}')??{}; } catch { /* invalid legacy proof never passes */ }
         let integrityVerified=false;
         if(currentFile) {
             try { this.verifyPhysicalEvidence(currentFile); integrityVerified=true; } catch { /* fail closed */ }
         }
-        const verified = Boolean(integrityVerified && currentFile?.sha256 && approved &&
-            proof.signed_file_id === currentFile.id &&
-            proof.sha256 === currentFile.sha256);
+        const verified = Boolean(integrityVerified && currentFile?.sha256 && approved?.status==='approved' &&
+            proof.signed_file_id === currentFile.id && proof.sha256 === currentFile.sha256 &&
+            proof.file_version===currentFile.version_no && proof.agreement_number===agreement.agreement_number && proof.customer_id===agreement.customer_id);
         return {
             agreement_id: id,
             signed_file: currentFile ? {
@@ -285,7 +285,8 @@ export class CertificationAgreementsService {
             if (prior?.status === 'approved') {
                 try {
                     const existing = JSON.parse(prior.comment ?? '{}');
-                    if (existing.signed_file_id === signedFile.id && existing.sha256 === signedFile.sha256) {
+                    if (existing?.signed_file_id === signedFile.id && existing.sha256 === signedFile.sha256 &&
+                        existing.file_version===signedFile.version_no&&existing.agreement_number===agreement.agreement_number&&existing.customer_id===agreement.customer_id) {
                         throw new ConflictException('Bản ký F.18 đã được kiểm tra độc lập');
                     }
                 } catch (error) {
@@ -355,27 +356,29 @@ export class CertificationAgreementsService {
             this.blockedF18LegalSourceHashes.has(sha256.toLowerCase()));
     }
 
+    private sourceReadiness(language:keyof CertificationAgreementsService['f18Languages'],file:{sha256:string|null;original_name:string;stored_name:string;file_size:number}|null|undefined) {
+        if(this.sourceBlocked(file?.sha256))return {source_ready:false,blocked_reason:'Nguồn Việt–Trung có mã chân trang F.19-P.09 sai so với biểu mẫu F.18; cần duyệt lại bản gốc'};
+        if(!file?.sha256||!file.original_name.toLowerCase().endsWith('.docx')||file.sha256.toLowerCase()!==this.f18SourceSha256[language])
+            return {source_ready:false,blocked_reason:'Chưa có nguồn mẫu F.18 gốc đúng SHA-256 và đang hiệu lực'};
+        try{verifyStoredFileIntegrity(resolveDocumentStoragePath(file.stored_name),file.file_size,file.sha256);}
+        catch{return {source_ready:false,blocked_reason:'Tệp nguồn F.18 không tồn tại hoặc không đạt kiểm tra toàn vẹn'};}
+        return {source_ready:true,blocked_reason:null};
+    }
+
     async languageSources() {
         const values = await Promise.all(
             Object.entries(this.f18Languages).map(async ([language, templateCode]) => {
                 const template = await this.prisma.controlled_template_versions.findFirst({
                     where: {
                         series: { template_code: templateCode, status: 'ACTIVE' },
-                        status: 'EFFECTIVE',
+                        status: 'EFFECTIVE', effective_date:{lte:new Date(new Date().toISOString().slice(0,10))},
                     },
                     orderBy: { revision_no: 'desc' },
                     include: { source_file: true },
                 });
                 return {
                     language, template_code: templateCode,
-                    source_ready: Boolean(template?.source_file?.sha256 &&
-                        template.source_file.original_name.toLowerCase().endsWith('.docx') &&
-                        template.source_file.sha256.toLowerCase() ===
-                            this.f18SourceSha256[language as 'vi' | 'vi_en' | 'vi_cn'] &&
-                        !this.sourceBlocked(template.source_file.sha256)),
-                    blocked_reason: this.sourceBlocked(template?.source_file?.sha256)
-                        ? 'Nguồn Việt–Trung có mã chân trang F.19-P.09 sai so với biểu mẫu F.18; cần duyệt lại bản gốc'
-                        : null,
+                    ...this.sourceReadiness(language as keyof CertificationAgreementsService['f18Languages'],template?.source_file),
                     effective_template_id: template?.id ?? null,
                     source_sha256: template?.source_file?.sha256 ?? null,
                 };
@@ -409,7 +412,7 @@ export class CertificationAgreementsService {
         const controlledSource = await this.prisma.controlled_template_versions.findFirst({
             where: {
                 series: { template_code: templateCode, status: 'ACTIVE' },
-                status: 'EFFECTIVE',
+                status: 'EFFECTIVE', effective_date:{lte:new Date(new Date().toISOString().slice(0,10))},
             },
             orderBy: { revision_no: 'desc' },
             include: { source_file: true },
@@ -420,6 +423,8 @@ export class CertificationAgreementsService {
             this.sourceBlocked(controlledSource.source_file.sha256)) {
             throw new ConflictException('Chưa có nguồn mẫu F.18 gốc đã được kiểm soát và có hiệu lực');
         }
+        const readiness=this.sourceReadiness(language,controlledSource.source_file);
+        if(!readiness.source_ready)throw new ConflictException(readiness.blocked_reason);
         const docsDir = getStorageConfig().documentsDirectory;
         const originalPath = resolveDocumentStoragePath(controlledSource.source_file.stored_name);
         if (!existsSync(originalPath)) throw new NotFoundException('Tệp nguồn F.18 không có trong kho lưu trữ');

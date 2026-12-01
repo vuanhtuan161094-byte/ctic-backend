@@ -64,7 +64,7 @@ describe('P.09 F.18 independent signed evidence attestation', () => {
         await expect(service.verifyEvidence(agreementId, dto, actor)).rejects.toBeInstanceOf(BadRequestException);
         db.workflow_approvals.findFirst.mockResolvedValueOnce({
             status: 'approved', step_no: 1,
-            comment: JSON.stringify({ signed_file_id: fileId, sha256: doc.sha256 }),
+            comment: JSON.stringify({ signed_file_id: fileId, sha256: doc.sha256,file_version:2,agreement_number:'TTCN-001',customer_id:'customer-1' }),
         });
         await expect(service.verifyEvidence(agreementId, dto, actor)).rejects.toBeInstanceOf(ConflictException);
     });
@@ -88,6 +88,15 @@ describe('P.09 F.18 independent signed evidence attestation', () => {
         db.workflow_approvals.findFirst.mockResolvedValue({approver_id:actor,status:'approved',
             comment:JSON.stringify({signed_file_id:fileId,sha256:doc.sha256})});
         expect(await service.evidenceStatus(agreementId)).toMatchObject({evidence_verified:false,signed_file_integrity:'failed'});
+    });
+    it('binds status to the exact agreement and rejects legacy or mismatched proof',async()=>{
+        const proof={signed_file_id:fileId,sha256:doc.sha256,file_version:2,agreement_number:'TTCN-001',customer_id:'customer-1'};
+        db.workflow_approvals.findFirst.mockResolvedValue({status:'approved',approver_id:actor,comment:JSON.stringify(proof)});
+        expect(await service.evidenceStatus(agreementId)).toMatchObject({evidence_verified:true});
+        db.workflow_approvals.findFirst.mockResolvedValue({status:'approved',comment:JSON.stringify({...proof,customer_id:'other-customer'})});
+        expect(await service.evidenceStatus(agreementId)).toMatchObject({evidence_verified:false});
+        db.workflow_approvals.findFirst.mockResolvedValue({status:'rejected',comment:JSON.stringify(proof)});
+        expect(await service.evidenceStatus(agreementId)).toMatchObject({evidence_verified:false});
     });
     it('invalidates prior verification if a different signed file is now current', async () => {
         db.workflow_approvals.findFirst.mockResolvedValue({

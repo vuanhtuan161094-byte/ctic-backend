@@ -36,10 +36,11 @@ describe('P09 F18 original VN/VN-EN/VN-CN source governance',()=>{
             },
         });
     });
-    it('marks only the two correctly identified original sources ready and blocks F18 VI-CN with F19 footer',async()=>{
+    it('rejects metadata-only readiness and blocks F18 VI-CN with F19 footer',async()=>{
         const sources=await service.languageSources();
         expect(sources.map(s=>s.language)).toEqual(['vi','vi_en','vi_cn']);
-        expect(sources.map(s=>s.source_ready)).toEqual([true,true,false]);
+        expect(sources.map(s=>s.source_ready)).toEqual([false,false,false]);
+        expect(sources[0].blocked_reason).toMatch(/toàn vẹn/);
         expect(sources[2].blocked_reason).toMatch(/F\.19-P\.09/);
         expect(sources.map(s=>s.source_sha256)).toEqual(Object.values(sourceSha));
         await expect(service.prepareLanguage(id,'vi_cn','docx','actor-1'))
