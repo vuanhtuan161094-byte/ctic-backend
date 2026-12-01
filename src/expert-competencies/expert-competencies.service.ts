@@ -20,6 +20,7 @@ import { VoidExpertCompetencyEvidenceDto } from './dto/void-expert-competency-ev
 import { CreateOwnCompetencyDto } from './dto/competency-submission.dto';
 import { BatchCompetencyDto, OwnBatchCompetencyDto } from './dto/batch-competency.dto';
 import { randomUUID } from 'node:crypto';
+import {assertF10Approval} from '../experts/p08-f10-review';
 
 @Injectable()
 export class ExpertCompetenciesService {
@@ -139,6 +140,7 @@ export class ExpertCompetenciesService {
                 if (!subject) throw new NotFoundException('Không tìm thấy chuyên gia');
                 if (subject.user_id === userId) throw new ForbiddenException('Không được phê duyệt năng lực của chính mình');
                 await this.assertApprovalEvidence(row, tx);
+                await assertF10Approval(tx,id,userId,row.management_system);
             }
             const status = action === 'SUBMIT' ? 'PENDING_APPROVAL' : action === 'RETURN' ? 'RETURNED' : 'APPROVED';
             const updated = await tx.expert_competencies.update({

@@ -10,6 +10,7 @@ import {join} from 'path';
 import {resolveDocumentStoragePath} from '../common/storage-config';
 import {verifyStoredFileIntegrity} from '../common/upload-security';
 import {CreateF06DraftDto,RecordF07Dto} from './dto/p08-governance.dto';
+import {f10ReviewStatus,recordF10Review,isF10Approver,f10Enforced} from './p08-f10-review';
 
 export const F07_CRITERIA=[
  'Hiểu biết công việc được giao','Khối lượng công việc hoàn thành','Chất lượng công việc hoàn thành',
@@ -228,6 +229,12 @@ export class P08GovernanceService {
             return {bytes,code};
         }finally{rmSync(dir,{recursive:true,force:true});}
     }
+    async f10Authority(actor:string){return {certification_approver:await isF10Approver(this.prisma,actor),enforced:f10Enforced()};}
+    async reviewF10(expertId:string,scopeId:string,note:string,actor:string){
+        const source=await this.f01AttestationStatus();
+        if(!source.qmr_attested)throw new ConflictException('Cần xác nhận QMR đối với F.01 trước khi thẩm xét');
+        return this.prisma.$transaction(tx=>recordF10Review(tx,expertId,scopeId,actor,note),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    }
     async f10Evidence(expertId:string,scopeId:string) {
         await this.subject(expertId);
         const scope=await this.prisma.expert_competencies.findFirst({where:{id:scopeId,expert_id:expertId},
@@ -237,6 +244,7 @@ export class P08GovernanceService {
         const today=new Date(new Date().toISOString().slice(0,10));
         const evidence=scope.evidence_records.filter(r=>!r.valid_until||r.valid_until>=today);
         const group=(type:string)=>evidence.filter(r=>r.evidence_type===type);
+        const review=await f10ReviewStatus(this.prisma,scopeId);
         return {form_code:'F.10-P.08',scope:{id:scope.id,standard_code:scope.standard_code,management_system:scope.management_system,competency_role:scope.competency_role,iaf_code:scope.iaf_code,nace_code:scope.nace_code},
             evidence,checks:[
                 {label:'Hồ sơ và chứng chỉ đào tạo tương ứng',evidence_ids:group('TRAINING_CERTIFICATE').map(r=>r.id)},
@@ -244,7 +252,7 @@ export class P08GovernanceService {
                 {label:'F.09 chứng kiến và nhận xét đạt yêu cầu',evidence_ids:group('WITNESS_ASSESSMENT').map(r=>r.id)},
                 {label:'Phỏng vấn/bài kiểm tra nếu cần, tối thiểu 8/10',evidence_ids:group('INTERVIEW_TEST').map(r=>r.id)},
                 {label:'Kinh nghiệm và phạm vi chuyên môn',evidence_ids:group('WORK_EXPERIENCE').map(r=>r.id)},
-            ],manual_review_required:true,approval_granted:false,
+            ],manual_review_required:!review.reviewed,reviewed:review.reviewed,approval_granted:false,enforced:f10Enforced(),
             requirements:['Chuyên gia mới: ít nhất 05 cuộc tập sự đạt, 01 cuộc chứng kiến đạt; kiểm tra điều kiện quan sát tại 4.2.1.',
                 'Chuyên gia có kinh nghiệm: kiểm tra 05 ngày công cùng chuẩn hoặc 20 ngày công chuẩn tương tự; đối chiếu điều kiện miễn tập sự và chứng kiến.',
                 'Trưởng đoàn: ít nhất 03 cuộc trưởng đoàn tập sự có nhận xét đạt.',

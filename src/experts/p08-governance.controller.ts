@@ -36,6 +36,10 @@ export class P08GovernanceController {
     @Post(':id/f07-assessment') f07(@Param('id',ParseUUIDPipe) id:string,@Body() dto:RecordF07Dto,@Req() req:SecurityRequest){
         return this.service.recordF07(id,dto,getActorUserId(req)??'');
     }
+    @Get('f10-authority') f10Authority(@Req() req:SecurityRequest){return this.service.f10Authority(getActorUserId(req)??'');}
+    @Post(':id/f10-review/:scopeId') reviewF10(@Param('id',ParseUUIDPipe) id:string,@Param('scopeId',ParseUUIDPipe) scopeId:string,@Body() dto:P08DecisionNoteDto,@Req() req:SecurityRequest){
+        return this.service.reviewF10(id,scopeId,dto.note,getActorUserId(req)??'');
+    }
     @Get(':id/f10-evidence/:scopeId') f10(@Param('id',ParseUUIDPipe) id:string,@Param('scopeId',ParseUUIDPipe) scopeId:string){
         return this.service.f10Evidence(id,scopeId);
     }
