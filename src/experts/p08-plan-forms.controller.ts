@@ -33,6 +33,10 @@ export class P08PlanFormsController{
         const data=await this.service.approvalDraft(expertId,scopeId,'qms');
         return this.file(await this.service.export(data.form_code,format,getActorUserId(req)??'',data.fields,data.rows,{expertId,scopeId}),data.form_code,format);
     }
+    @Get('f10-ghg/:expertId/:caseId/export') async exportGhgCase(@Param('expertId',ParseUUIDPipe) expertId:string,@Param('caseId',ParseUUIDPipe) caseId:string,@Query('format') format:string,@Req() req:SecurityRequest){
+        const data=await this.service.ghgCaseDraft(expertId,caseId);
+        return this.file(await this.service.export(data.form_code,format,getActorUserId(req)??'',data.fields,data.rows,{expertId,caseId}),data.form_code,format);
+    }
     @Get('f10-ghg/:expertId/export') async exportGhgApproval(@Param('expertId',ParseUUIDPipe) expertId:string,@Query('format') format:string,@Req() req:SecurityRequest){
         const data=await this.service.approvalDraft(expertId,undefined,'ghg');
         return this.file(await this.service.export(data.form_code,format,getActorUserId(req)??'',data.fields,data.rows,{expertId}),data.form_code,format);

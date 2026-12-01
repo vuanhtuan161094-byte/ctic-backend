@@ -6,6 +6,7 @@ import {convertDocxToPdf} from '../common/document-conversion';
 import {createHash} from 'crypto';
 import {mkdtempSync,mkdirSync,readFileSync,rmSync} from 'fs';
 import {join} from 'path';
+import {P08GhgService} from './p08-ghg.service';
 type Code='F.03-P.08'|'F.05-P.08'|'F.12-P.08'|'F.08-P.08'|'F.09-P.08'|'F.08.02-P.08'|'F.10.02-P.08'|'F.10.03-P.08';
 const day=(d:Date|null|undefined)=>d?.toISOString().slice(0,10)??'';
 const methods:Record<string,string>={WITNESS:'Đánh giá chứng kiến',AUDIT_REPORT_REVIEW:'Xem xét báo cáo đánh giá',
@@ -14,7 +15,7 @@ const results:Record<string,string>={SATISFACTORY:'Đạt',IMPROVEMENT_REQUIRED:
 const evalMethods:Record<string,string>={PRESENTATION:'Trình bày lại nội dung',INTERVIEW:'Phỏng vấn',TEST:'Làm bài kiểm tra',OBSERVATION:'Quan sát thực hiện đánh giá',OTHER:'Khác'};
 @Injectable()
 export class P08PlanFormsService {
-    constructor(private readonly prisma:PrismaService){}
+    constructor(private readonly prisma:PrismaService,private readonly ghg:P08GhgService=new P08GhgService(prisma)){}
     private date(value:string){
         if(!/^\d{4}-\d{2}-\d{2}$/.test(value??''))throw new BadRequestException('Ngày không hợp lệ');
         const date=new Date(value+'T00:00:00.000Z');
@@ -98,16 +99,42 @@ export class P08PlanFormsService {
             work_experiences:{orderBy:{start_date:'desc'},take:501},
         }});
         if(!expert)throw new NotFoundException('Không tìm thấy nhân sự');
+        const cases=(await this.ghg.list(expertId)).filter(r=>r.effective);
+        const projects=new Map<string,typeof cases[number]['payload']['projects'][number]>();
+        for(const record of cases)for(const project of record.payload.projects??[]){
+            const key=project.kind+':'+project.reference.toLowerCase();
+            if(!projects.has(key))projects.set(key,project);
+        }
         return {form_code:'F.08.02-P.08' as const,unsigned:true,
-            fields:{draft_label:'DỰ THẢO GHG CHƯA KÝ — CHƯA XÁC NHẬN NĂNG LỰC THẨM TRA',
+            fields:{draft_label:'BẢN TRÍCH XUẤT GHG CHƯA KÝ — '+cases.length+' phạm vi/vai trò có hiệu lực',
                 full_name:expert.full_name,birth_date:day(expert.date_of_birth),identity_no:'',job_title:expert.job_title??'',department:'',
                 phone:expert.phone??'',email:expert.email??'',expert_code:''},
             rows:{
                 f08_education:expert.education_level?[{school:'',study_field:'',study_period:'',degree:expert.education_level}]:[],
                 f08_training:expert.training_records.map(r=>({training_time:[day(r.start_date),day(r.end_date)].filter(Boolean).join(' – '),topic:r.title,provider:r.provider??'',certificate_no:r.certificate_number??''})),
                 f08_work:expert.work_experiences.map(r=>({work_period:[day(r.start_date),day(r.end_date)].filter(Boolean).join(' – '),organization:r.organization,position:r.position})),
-                f08_approvals:[],f08_audits:[],
+                f08_approvals:cases.map(r=>({approved_date:day(r.approval_date),criteria:r.standard_code+' / '+r.qualification_role,sector:r.sector})),
+                f08_audits:[...projects.values()].filter(p=>p.kind==='VERIFICATION').map(p=>({audit_time:p.performed_date,mandays:p.mandays??'',auditee:p.organization,audit_criteria:p.criteria,team_role:p.team_role})),
             }};
+    }
+    async ghgCaseDraft(expertId:string,caseId:string){
+        const expert=await this.prisma.experts.findUnique({where:{id:expertId}});
+        if(!expert)throw new NotFoundException('Không tìm thấy nhân sự');
+        const r=await this.ghg.caseForForm(expertId,caseId);
+        const findings=r.payload.criteria??[],projects=r.payload.projects??[];
+        const criterionLabels:Record<string,string>={degree:'Trình độ đại học',work_experience_2y:'Kinh nghiệm 2 năm',inventory_training:'Đào tạo kiểm kê ISO 14064-1',verification_training:'Đào tạo thẩm tra ISO 14064-3',standards_knowledge:'Kiến thức tiêu chuẩn',legal_knowledge:'Kiến thức pháp lý',project_experience:'Kinh nghiệm dự án',sector_ssr_quantification:'SSR và phương pháp định lượng theo lĩnh vực',strategic_risk:'Phân tích chiến lược và rủi ro',evidence_plan:'Kế hoạch thu thập bằng chứng',team_management:'Quản lý đoàn',prior_team_leader:'Phê duyệt trưởng đoàn'};
+        const findingText=(c:typeof findings[number])=>(criterionLabels[c.key]??c.key)+': '+c.finding+' ['+c.reference+']';
+        return {form_code:'F.10.03-P.08' as const,unsigned:true,fields:{
+            full_name:expert.full_name,birth_date:day(expert.date_of_birth),identity_no:'',job_title:expert.job_title??'',department:'',
+            phone:expert.phone??'',email:expert.email??'',expert_code:'',approval_times:'',
+            draft_label:'BẢN CHƯA KÝ — HỒ SƠ '+r.id,
+            evidence_index:['Phạm vi đề nghị: '+r.standard_code+' / '+r.sector+' / '+r.qualification_role,'Mã hồ sơ: '+r.id,
+                'Nội dung đối chiếu do người lập ghi nhận, cần người có thẩm quyền kiểm tra.',...findings.map(findingText)].join('\n'),
+            general_1:findings.filter(c=>c.key!=='sector_ssr_quantification').map(findingText).join('\n'),
+            approval_result:r.effective?'Đã ghi nhận quyết định có hiệu lực ngày '+day(r.approval_date)+' — bản trích xuất chưa ký':'Chưa có quyết định có hiệu lực; không sử dụng thay bản ký'},
+            rows:{f10_technical:findings.filter(c=>c.key==='sector_ssr_quantification').map((c,i)=>({row_no:i+1,actual_competence:findingText(c),approval_scope:r.sector+' (đề nghị)'})),
+                f10_practice:projects.filter(p=>p.kind==='VERIFICATION').map(p=>({audit_time:p.performed_date,mandays:p.mandays??'',auditee:p.organization,audit_criteria:p.criteria,sector:p.sector,team_role:p.team_role})),
+                f10_other:projects.filter(p=>p.kind==='INVENTORY').map(p=>({assessment_date:p.performed_date,assessment_content:'Kiểm kê: '+p.organization+' / '+p.reference+' / '+p.criteria,assessment_result:'Kinh nghiệm ghi nhận trong hồ sơ; cần đối chiếu bằng chứng'}))}};
     }
     async approvalDraft(expertId:string,scopeId:string|undefined,variant:'qms'|'ghg'){
         const expert=await this.prisma.experts.findUnique({where:{id:expertId}});

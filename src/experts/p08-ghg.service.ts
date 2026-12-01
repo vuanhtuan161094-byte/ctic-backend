@@ -75,11 +75,20 @@ export class P08GhgService {
   }
   return {effective,files,approval_date:effective?proof?.approved_at??null:null};
  }
+ async caseForForm(expertId:string,caseId:string){
+  const e=await this.subject(this.prisma,expertId);
+  const record=await this.prisma.p08_ghg_cases.findFirst({where:{id:caseId,expert_id:expertId}});
+  if(!record)throw new NotFoundException('Không tìm thấy hồ sơ GHG của nhân sự');
+  const state=await this.state(this.prisma,record);
+  return {...record,payload:parse(record.payload_json) as Pick<CreateGhgCaseDto,'criteria'|'projects'>,...state,
+    effective:state.effective&&e.status==='active'&&e.profile_status==='APPROVED'};
+ }
  async list(expertId:string){
   await this.subject(this.prisma,expertId);
-  const records=await this.prisma.p08_ghg_cases.findMany({where:{expert_id:expertId},orderBy:[{created_at:'desc'},{id:'desc'}],take:100});
+  const records=await this.prisma.p08_ghg_cases.findMany({where:{expert_id:expertId},orderBy:[{created_at:'desc'},{id:'desc'}],take:101});
+  if(records.length>100)throw new ConflictException('Hồ sơ GHG vượt giới hạn danh sách; cần phân trang');
   const subject=await this.subject(this.prisma,expertId);
-  return Promise.all(records.map(async r=>{const state=await this.state(this.prisma,r);return {...r,payload:parse(r.payload_json),...state,effective:state.effective&&subject.status==='active'&&subject.profile_status==='APPROVED'};}));
+  return Promise.all(records.map(async r=>{const state=await this.state(this.prisma,r);return {...r,payload:parse(r.payload_json) as Pick<CreateGhgCaseDto,'criteria'|'projects'>,...state,effective:state.effective&&subject.status==='active'&&subject.profile_status==='APPROVED'};}));
  }
  async decision(expertId:string,id:string,dto:GhgDecisionDto,actor:string){
   if(!await isF10Approver(this.prisma,actor))throw new ForbiddenException('Chưa được Phòng Chứng nhận ủy quyền');
