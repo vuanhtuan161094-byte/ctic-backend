@@ -10,7 +10,7 @@ import {join} from 'path';
 import {resolveDocumentStoragePath} from '../common/storage-config';
 import {verifyStoredFileIntegrity} from '../common/upload-security';
 import {CreateF06DraftDto,RecordF07Dto,F07EffectivenessDto} from './dto/p08-governance.dto';
-import {f10ReviewStatus,recordF10Review,isF10Approver,f10Enforced,saveF10Assessment,F10_GENERAL_LABELS,F10Criterion} from './p08-f10-review';
+import {f10ReviewStatus,recordF10Review,isF10Approver,f10Enforced,saveF10Assessment,F10_GENERAL_LABELS,F10Criterion,F10Details} from './p08-f10-review';
 
 export const F07_CRITERIA=[
  'Hiểu biết công việc được giao','Khối lượng công việc hoàn thành','Chất lượng công việc hoàn thành',
@@ -268,8 +268,8 @@ export class P08GovernanceService {
         }finally{rmSync(dir,{recursive:true,force:true});}
     }
     async f10Authority(actor:string){return {certification_approver:await isF10Approver(this.prisma,actor),enforced:f10Enforced()};}
-    async saveF10(expertId:string,scopeId:string,criteria:F10Criterion[],actor:string){
-        return this.prisma.$transaction(tx=>saveF10Assessment(tx,expertId,scopeId,actor,criteria),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    async saveF10(expertId:string,scopeId:string,criteria:F10Criterion[],details:F10Details,actor:string){
+        return this.prisma.$transaction(tx=>saveF10Assessment(tx,expertId,scopeId,actor,criteria,details),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
     }
     async reviewF10(expertId:string,scopeId:string,note:string,actor:string){
         const source=await this.f01AttestationStatus();

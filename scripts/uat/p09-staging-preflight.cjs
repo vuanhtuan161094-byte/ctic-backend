@@ -55,7 +55,7 @@ function verifyCheckout(dir,expected){
   const run=(args)=>execFileSync('git',args,{cwd:dir,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();
   if(run(['rev-parse','HEAD'])!==expected||run(['status','--porcelain','--untracked-files=no']))throw Error('Wrong SHA or tracked checkout changes');
 }
-async function readIdentity(url){
+async function readIdentity(url,inspectMigrations=false){
   const {PrismaMssql}=require('@prisma/adapter-mssql');
   const {PrismaClient}=require('@prisma/client');
   const prisma=new PrismaClient({adapter:new PrismaMssql(stagingAdapterConfig(url))});
@@ -65,7 +65,7 @@ async function readIdentity(url){
     const tables=await prisma.$queryRawUnsafe("SELECT name FROM sys.tables WHERE schema_id=SCHEMA_ID(N'dbo') AND name IN (N'_prisma_migrations',N'p08_personnel_records',N'p08_ghg_cases',N'p09_recognized_certification_bodies')");
     const names=tables.map(t=>t.name);
     let migration_history=null;
-    if(names.includes('_prisma_migrations')){
+    if(inspectMigrations&&names.includes('_prisma_migrations')){
       const history=await prisma.$queryRawUnsafe("SELECT migration_name, CASE WHEN finished_at IS NOT NULL AND rolled_back_at IS NULL THEN 'APPLIED' WHEN rolled_back_at IS NOT NULL THEN 'ROLLED_BACK' ELSE 'INCOMPLETE' END AS state FROM dbo._prisma_migrations");
       migration_history=history.map(r=>({migration_name:r.migration_name,state:r.state}));
     }
@@ -79,7 +79,7 @@ async function main(){
   if(fs.realpathSync(root)!==path.resolve(root))throw Error('Staging storage must not be a symlink or redirected directory');
   const marker=path.join(root,'.cmp-staging-only');
   if(!fs.lstatSync(marker).isFile()||fs.readFileSync(marker,'utf8').trim()!==DB)throw Error('Explicit staging storage marker required');
-  const runtime=await readIdentity(env.DATABASE_URL),migration=await readIdentity(env.MIGRATION_DATABASE_URL);
+  const runtime=await readIdentity(env.DATABASE_URL),migration=await readIdentity(env.MIGRATION_DATABASE_URL,true);
   if(runtime.server_name!==migration.server_name||runtime.principal===migration.principal||
     ['owner_role','ddl_role','sysadmin_role','create_table_perm','alter_perm','control_perm','schema_alter_perm'].some(k=>runtime[k]==null||Number(runtime[k])!==0))throw Error('Runtime privilege or server mismatch');
   const migrationsDir=path.resolve(__dirname,'../../prisma/migrations');

@@ -1,5 +1,5 @@
 import {Type} from 'class-transformer';
-import {ArrayMinSize,ArrayMaxSize,IsArray,IsDateString,IsInt,IsIn,IsString,IsUUID,Length,Max,Min,ValidateNested} from 'class-validator';
+import {ArrayMinSize,ArrayMaxSize,IsArray,IsDateString,IsInt,IsIn,IsNumber,IsString,IsUUID,Length,Max,Min,ValidateNested} from 'class-validator';
 export class CreateF06DraftDto {
     @IsDateString() assignment_date!:string;
     @IsString() @Length(1,100) job_title!:string;
@@ -43,6 +43,27 @@ export class F10CriterionDto {
  @IsArray() @ArrayMaxSize(100) @IsUUID(undefined,{each:true}) evidence_ids!:string[];
  @IsString() @Length(10,4000) finding!:string;
 }
+export class F10TechnicalDto {
+ @IsString() @Length(10,4000) finding!:string;
+ @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID(undefined,{each:true}) evidence_ids!:string[];
+}
+export class F10PracticeDto {
+ @IsIn(['PRACTICE','WITNESS']) kind!:'PRACTICE'|'WITNESS';
+ @IsUUID() evidence_id!:string;
+ @IsString() @Length(1,150) reference!:string;
+ @IsDateString() performed_date!:string;
+ @IsNumber() @Min(0.01) @Max(1000) mandays!:number;
+ @IsString() @Length(1,255) auditee!:string;
+ @IsString() @Length(1,100) criteria!:string;
+ @IsString() @Length(1,30) nace_code!:string;
+ @IsString() @Length(1,100) team_role!:string;
+ @IsString() @Length(1,4000) review_comment!:string;
+}
+export class F10DetailsDto {
+ @IsArray() @ArrayMinSize(1) @ArrayMaxSize(30) @ValidateNested({each:true}) @Type(()=>F10TechnicalDto) technical!:F10TechnicalDto[];
+ @IsArray() @ArrayMaxSize(100) @ValidateNested({each:true}) @Type(()=>F10PracticeDto) practice!:F10PracticeDto[];
+}
 export class F10AssessmentDto {
  @IsArray() @ArrayMinSize(7) @ArrayMaxSize(7) @ValidateNested({each:true}) @Type(()=>F10CriterionDto) criteria!:F10CriterionDto[];
+ @ValidateNested() @Type(()=>F10DetailsDto) details!:F10DetailsDto;
 }

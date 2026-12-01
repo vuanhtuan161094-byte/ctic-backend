@@ -41,7 +41,7 @@ export class P08GovernanceController {
     }
     @Get('f10-authority') f10Authority(@Req() req:SecurityRequest){return this.service.f10Authority(getActorUserId(req)??'');}
     @Post(':id/f10-assessment/:scopeId') saveF10(@Param('id',ParseUUIDPipe) id:string,@Param('scopeId',ParseUUIDPipe) scopeId:string,@Body() dto:F10AssessmentDto,@Req() req:SecurityRequest){
-        return this.service.saveF10(id,scopeId,dto.criteria,getActorUserId(req)??'');
+        return this.service.saveF10(id,scopeId,dto.criteria,dto.details,getActorUserId(req)??'');
     }
     @Post(':id/f10-review/:scopeId') reviewF10(@Param('id',ParseUUIDPipe) id:string,@Param('scopeId',ParseUUIDPipe) scopeId:string,@Body() dto:P08DecisionNoteDto,@Req() req:SecurityRequest){
         return this.service.reviewF10(id,scopeId,dto.note,getActorUserId(req)??'');

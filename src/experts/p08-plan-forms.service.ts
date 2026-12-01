@@ -168,7 +168,10 @@ export class P08PlanFormsService {
             for(const item of assessment.criteria)fields['general_'+item.criterion]=({SATISFIED:'Đạt',NOT_SATISFIED:'Không đạt',NOT_APPLICABLE:'Không áp dụng'}[item.result])+': '+item.finding+
                 '\n'+item.evidence_ids.map(id=>{const e=evidence.find(x=>x.id===id);return e?e.title+' ['+(e.reference_no??id)+']':id;}).join('; ');
         }
-        const rows={f10_technical:[],f10_practice:[],f10_witness:[],
+        const practiceRows=(kind:'PRACTICE'|'WITNESS')=>assessment.valid?assessment.details.practice.filter(r=>r.kind===kind).map(r=>({audit_time:r.performed_date,mandays:r.mandays,
+            auditee:r.auditee,audit_criteria:r.criteria,nace_code:r.nace_code,team_role:r.team_role,review_comment:r.review_comment+' ['+r.reference+']'})):[];
+        const rows={f10_technical:assessment.valid?assessment.details.technical.map((r,i)=>({row_no:i+1,actual_competence:r.finding+' — '+r.evidence_ids.map(id=>evidence.find(e=>e.id===id)?.title??id).join('; '),approval_scope:'IAF '+scope.iaf_code+(scope.nace_code?' / NACE '+scope.nace_code:'')+' (đề nghị)'})):[],
+            f10_practice:practiceRows('PRACTICE'),f10_witness:practiceRows('WITNESS'),
             f10_other:evidence.filter(r=>r.evidence_type==='INTERVIEW_TEST').map(r=>({assessment_date:day(r.evidence_date),assessment_content:r.title+(r.reference_no?' ['+r.reference_no+']':''),assessment_result:r.result??''})),
             f10_result:[]};
         return {form_code:'F.10.02-P.08' as const,unsigned:true,fields,rows};
