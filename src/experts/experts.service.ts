@@ -1091,6 +1091,7 @@ export class ExpertsService {
         dto: EvaluateExpertTrainingDto,
         actorId: string,
     ) {
+        if (!actorId?.trim()) throw new BadRequestException('Thiếu tài khoản thực hiện thao tác');
         const record = await this.prisma.expert_training_records.findFirst({
             where: { id: trainingId, expert_id: expertId },
         });
@@ -1104,7 +1105,7 @@ export class ExpertsService {
         }
 
         return this.prisma.expert_training_records.update({
-            where: { id: trainingId },
+            where: { id: trainingId, expert_id: expertId, status: record.status, updated_at: record.updated_at },
             data: {
                 status: 'COMPLETED',
                 completion_result: record.completion_result ?? 'COMPLETED',
@@ -1124,6 +1125,7 @@ export class ExpertsService {
         reason: string,
         actorId: string,
     ) {
+        if (!actorId?.trim()) throw new BadRequestException('Thiếu tài khoản thực hiện thao tác');
         const record = await this.prisma.expert_training_records.findFirst({
             where: { id: trainingId, expert_id: expertId },
         });
@@ -1138,7 +1140,7 @@ export class ExpertsService {
         if (record.status === 'CANCELLED') return record;
 
         return this.prisma.expert_training_records.update({
-            where: { id: trainingId },
+            where: { id: trainingId, expert_id: expertId, status: record.status, updated_at: record.updated_at },
             data: {
                 status: 'CANCELLED',
                 cancelled_by: actorId,
@@ -1205,6 +1207,7 @@ export class ExpertsService {
         dto: CompleteExpertMonitoringDto,
         actorId: string,
     ) {
+        if (!actorId?.trim()) throw new BadRequestException('Thiếu tài khoản thực hiện thao tác');
         const record = await this.prisma.expert_monitoring_records.findFirst({
             where: { id: monitoringId, expert_id: expertId },
         });
@@ -1278,7 +1281,7 @@ export class ExpertsService {
 
         return this.prisma.$transaction(async (tx) => {
             const updated = await tx.expert_monitoring_records.update({
-                where: { id: monitoringId },
+                where: { id: monitoringId, expert_id: expertId, status: record.status, updated_at: record.updated_at },
                 data: {
                     status: 'COMPLETED',
                     performed_date: performedDate!,
@@ -1318,6 +1321,7 @@ export class ExpertsService {
         reason: string,
         actorId: string,
     ) {
+        if (!actorId?.trim()) throw new BadRequestException('Thiếu tài khoản thực hiện thao tác');
         const record = await this.prisma.expert_monitoring_records.findFirst({
             where: { id: monitoringId, expert_id: expertId },
         });
@@ -1332,7 +1336,7 @@ export class ExpertsService {
         if (record.status === 'CANCELLED') return record;
 
         return this.prisma.expert_monitoring_records.update({
-            where: { id: monitoringId },
+            where: { id: monitoringId, expert_id: expertId, status: record.status, updated_at: record.updated_at },
             data: {
                 status: 'CANCELLED',
                 cancelled_by: actorId,
