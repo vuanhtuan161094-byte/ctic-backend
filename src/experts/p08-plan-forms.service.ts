@@ -6,7 +6,7 @@ import {convertDocxToPdf} from '../common/document-conversion';
 import {createHash} from 'crypto';
 import {mkdtempSync,mkdirSync,readFileSync,rmSync} from 'fs';
 import {join} from 'path';
-type Code='F.03-P.08'|'F.05-P.08'|'F.12-P.08';
+type Code='F.03-P.08'|'F.05-P.08'|'F.12-P.08'|'F.08-P.08'|'F.09-P.08';
 const day=(d:Date|null|undefined)=>d?.toISOString().slice(0,10)??'';
 const methods:Record<string,string>={WITNESS:'Đánh giá chứng kiến',AUDIT_REPORT_REVIEW:'Xem xét báo cáo đánh giá',
     CUSTOMER_FEEDBACK:'Phản hồi khách hàng',MARKET_FEEDBACK:'Phản hồi thị trường',INTERVIEW:'Phỏng vấn',THEORY_TEST:'Kiểm tra lý thuyết',SITUATION_TEST:'Xử lý tình huống'};
@@ -50,7 +50,63 @@ export class P08PlanFormsService {
             evaluation_place:'',evaluation_method:evalMethods[r.effectiveness_method]??r.effectiveness_method,evaluation_content:r.title,
             evaluation_comment:r.effectiveness_comment??'',conclusion:results[r.effectiveness_result]??r.effectiveness_result}};
     }
-    async export(code:Code,format:string,actor:string,fields:Record<string,unknown>,rows:Record<string,unknown>[],context:Record<string,unknown>){
+    async profileUpdate(expertId:string){
+        const expert=await this.prisma.experts.findUnique({where:{id:expertId},include:{
+            training_records:{where:{status:'COMPLETED'},orderBy:[{start_date:'desc'},{id:'asc'}],take:501},
+            work_experiences:{orderBy:[{start_date:'desc'},{id:'asc'}],take:501},
+            competencies:{where:{approval_status:'APPROVED',approved_at:{not:null}},orderBy:[{approved_at:'desc'},{id:'asc'}],take:501},
+            audit_team_members:{where:{actual_start_date:{not:null},actual_mandays:{not:null}},orderBy:[{actual_start_date:'desc'},{id:'asc'}],take:501,
+                include:{audit_team_appointments:{include:{audit_plans:{include:{certification_projects:{include:{certification_applications:{include:{customers:true}}}}}}}}}
+        }});
+        if(!expert)throw new NotFoundException('Không tìm thấy nhân sự');
+        if(expert.competencies.some(c=>c.management_system==='GHG'))throw new ConflictException('Nhân sự có năng lực GHG; cần mẫu F.08.02 riêng, không dùng F.08 thường thay thế');
+        const rows={
+            f08_education:expert.education_level?[{school:'',study_field:'',study_period:'',degree:expert.education_level}]:[],
+            f08_training:expert.training_records.map(r=>({training_time:[day(r.start_date),day(r.end_date)].filter(Boolean).join(' – '),topic:r.title,provider:r.provider??'',certificate_no:r.certificate_number??''})),
+            f08_work:expert.work_experiences.map(r=>({work_period:[day(r.start_date),day(r.end_date)].filter(Boolean).join(' – '),organization:r.organization,position:r.position})),
+            f08_approvals:expert.competencies.map(r=>({approved_date:day(r.approved_at),criteria:r.standard_code,nace_code:r.nace_code??''})),
+            f08_audits:expert.audit_team_members.map(r=>{
+                const plan=r.audit_team_appointments.audit_plans;
+                return {audit_time:[day(r.actual_start_date),day(r.actual_end_date)].filter(Boolean).join(' – '),mandays:r.actual_mandays?.toString()??'',
+                    auditee:plan.certification_projects.certification_applications.customers.company_name,
+                    audit_criteria:plan.audit_criteria??'',team_role:r.team_role};
+            }),
+        };
+        return {form_code:'F.08-P.08' as const,unsigned:true,rows,fields:{draft_label:'BẢN TRÍCH XUẤT CHƯA KÝ — cần bổ sung dữ liệu chưa lưu / UNSIGNED COPY',
+            full_name:expert.full_name,birth_date:day(expert.date_of_birth),identity_no:'',job_title:expert.job_title??'',department:'',
+            phone:expert.phone??'',email:expert.email??'',education_summary:expert.education_summary??'',expert_code:expert.employee_code??''}};
+    }
+    async witness(expertId:string,monitoringId:string){
+        const r=await this.prisma.expert_monitoring_records.findFirst({where:{id:monitoringId,expert_id:expertId},
+            include:{expert:true,witness_items:true,assessor:{select:{full_name:true,username:true}},
+                audit_plan:{include:{audit_team_appointment:{include:{members:{where:{expert_id:expertId}}}},
+                    certification_projects:{include:{certification_applications:{include:{customers:true}}}}}}}});
+        if(!r)throw new NotFoundException('Không tìm thấy hồ sơ chứng kiến');
+        if(r.status!=='COMPLETED'||r.monitoring_method!=='WITNESS'||!r.performed_date||!r.witness_items.length)throw new ConflictException('F.09 chỉ xuất từ đánh giá chứng kiến đã hoàn tất');
+        const mapping:Record<number,string>={2:'PLANNING',5:'PLAN_COMPLIANCE',6:'OBJECTIVITY',7:'QUESTIONING',9:'OBJECTIVE_EVIDENCE',10:'ETHICS',
+            12:'TEAM_COMMENTS',13:'FINDINGS',14:'NCR_CLASSIFICATION',15:'SCOPE_COVERAGE',17:'CLOSING_FINDINGS',18:'SYSTEM_EFFECTIVENESS',
+            19:'PROCEDURE_COMPLIANCE',21:'ORAL_REPORTING',22:'WRITTEN_REPORTING',23:'TEAM_RELATIONSHIP',24:'CLIENT_RELATIONSHIP',
+            26:'OPEN_MINDED',27:'MATURITY',28:'COMPLEX_OPERATIONS',29:'STANDARD_INTERPRETATION'};
+        const opening=['OPENING_MEETING','INTRODUCTION','SCOPE_OBJECTIVES','AUDIT_PLAN','METHODOLOGY','COMMUNICATION','CONFIDENTIALITY','SAFETY','RESOURCES','CLOSING_ARRANGEMENT','QUESTIONS'];
+        const items=new Map(r.witness_items.map(i=>[i.criterion_code,i]));
+        const plan=r.audit_plan;
+        const fields:Record<string,unknown>={draft_label:'BẢN TRÍCH XUẤT CHƯA KÝ / UNSIGNED COPY',
+            full_name:r.expert.full_name,expert_code:r.expert.employee_code??'',team_role:plan?.audit_team_appointment?.members[0]?.team_role??'',
+            auditee:plan?.certification_projects.certification_applications.customers.company_name??'',audit_date:day(r.performed_date),
+            audit_type:plan?.audit_type??'',audit_criteria:plan?.audit_criteria??r.standard_code??'',assessment_date:day(r.performed_date),
+            general_comment:[r.summary,r.finding,r.required_action,r.result?'Kết quả: '+(results[r.result]??r.result):'',
+                r.assessor?'Người đánh giá: '+(r.assessor.full_name??r.assessor.username):'',
+                ...r.witness_items.filter(i=>!opening.includes(i.criterion_code)&&!Object.values(mapping).includes(i.criterion_code)).map(i=>i.criterion_label+': '+i.rating+' '+(i.comment??''))].filter(Boolean).join('\n'),
+            opening_details:opening.flatMap(code=>{const i=items.get(code);return i?[i.criterion_label+': '+i.rating+(i.comment?' — '+i.comment:'')]:[];}).join('\n')};
+        for(const [row,code] of Object.entries(mapping)){
+            const item=items.get(code);
+            if(item&&!['4','3','2','1','N'].includes(item.rating))throw new ConflictException('Điểm F.09 không hợp lệ');
+            for(const score of ['4','3','2','1','N'])fields['f09_'+row+'_'+score]=item?.rating===score?'X':'';
+            fields['f09_'+row+'_comment']=item?.comment??'';
+        }
+        return {form_code:'F.09-P.08' as const,unsigned:true,rows:[],fields};
+    }
+    async export(code:Code,format:string,actor:string,fields:Record<string,unknown>,rows:Record<string,unknown>[]|Record<string,Record<string,unknown>[]>,context:Record<string,unknown>){
         if(!actor?.trim()||!['docx','pdf'].includes(format))throw new BadRequestException('Thiếu tài khoản hoặc định dạng không hợp lệ');
         const root=getStorageConfig().tempDirectory;mkdirSync(root,{recursive:true});const dir=mkdtempSync(join(root,'p08-plan-'));
         try{
@@ -59,7 +115,7 @@ export class P08PlanFormsService {
             if(format==='pdf')await convertDocxToPdf(docx,pdf);
             const bytes=readFileSync(format==='pdf'?pdf:docx);
             await this.prisma.audit_logs.create({data:{user_id:actor,action:'EXPORT_P08_PLAN_FORM',entity_type:'personnel_form',outcome:'SUCCESS',
-                details_json:JSON.stringify({form_code:code,format,unsigned:true,...context,row_count:rows.length,source_template_id:source.template_id,
+                details_json:JSON.stringify({form_code:code,format,unsigned:true,...context,row_count:Array.isArray(rows)?rows.length:Object.values(rows).reduce((sum,group)=>sum+group.length,0),source_template_id:source.template_id,
                     source_sha256:source.sha256,output_sha256:createHash('sha256').update(bytes).digest('hex')})}});
             return bytes;
         }finally{rmSync(dir,{recursive:true,force:true});}

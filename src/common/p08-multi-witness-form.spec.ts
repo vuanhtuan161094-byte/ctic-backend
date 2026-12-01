@@ -1,0 +1,18 @@
+import {renderP09ControlledXml} from './p09-controlled-form';
+describe('F08 multi-section and F09 exact-score export',()=>{
+    it('maintains five independent F08 groups without cross-populating fields',()=>{
+        const groups={"f08_education":{"minimum":2,"columns":["school","study_field","study_period","degree"]},"f08_training":{"minimum":11,"columns":["training_time","topic","provider","certificate_no"]},"f08_work":{"minimum":4,"columns":["work_period","organization","position"]},"f08_approvals":{"minimum":2,"columns":["approved_date","criteria","nace_code"]},"f08_audits":{"minimum":2,"columns":["audit_time","mandays","auditee","audit_criteria","team_role"]}};
+        const scalars=["draft_label","full_name","birth_date","identity_no","job_title","department","phone","email","education_summary","expert_code"];
+        const p=(v:string)=>'<w:t>'+v+'</w:t>';
+        const xml='<w:document>'+scalars.map(t=>p('{{'+t+'}}')).join('')+Object.entries(groups).map(([g,config])=>'<w:tbl><w:tr>'+config.columns.map((col,i)=>p((i===0?'{{#'+g+'}}':'')+'{{'+col+'}}'+(i===config.columns.length-1?'{{/'+g+'}}':''))).join('')+'</w:tr></w:tbl>').join('')+'</w:document>';
+        const result=renderP09ControlledXml(xml,'F.08-P.08',{full_name:'A'}, {f08_work:[{organization:'B'}]});
+        expect(result.match(/<w:tr>/g)).toHaveLength(21);expect(result).toContain('<w:t>B</w:t>');
+        expect(()=>renderP09ControlledXml(xml.replace('{{/f08_work}}',''),'F.08-P.08',{},{})).toThrow();
+    });
+    it('keeps opening details without choosing an aggregate rating',()=>{
+        const keys=["draft_label","full_name","expert_code","team_role","auditee","audit_date","audit_type","audit_criteria","general_comment","assessment_date","opening_details","f09_2_4","f09_2_3","f09_2_2","f09_2_1","f09_2_N","f09_2_comment","f09_5_4","f09_5_3","f09_5_2","f09_5_1","f09_5_N","f09_5_comment","f09_6_4","f09_6_3","f09_6_2","f09_6_1","f09_6_N","f09_6_comment","f09_7_4","f09_7_3","f09_7_2","f09_7_1","f09_7_N","f09_7_comment","f09_9_4","f09_9_3","f09_9_2","f09_9_1","f09_9_N","f09_9_comment","f09_10_4","f09_10_3","f09_10_2","f09_10_1","f09_10_N","f09_10_comment","f09_12_4","f09_12_3","f09_12_2","f09_12_1","f09_12_N","f09_12_comment","f09_13_4","f09_13_3","f09_13_2","f09_13_1","f09_13_N","f09_13_comment","f09_14_4","f09_14_3","f09_14_2","f09_14_1","f09_14_N","f09_14_comment","f09_15_4","f09_15_3","f09_15_2","f09_15_1","f09_15_N","f09_15_comment","f09_17_4","f09_17_3","f09_17_2","f09_17_1","f09_17_N","f09_17_comment","f09_18_4","f09_18_3","f09_18_2","f09_18_1","f09_18_N","f09_18_comment","f09_19_4","f09_19_3","f09_19_2","f09_19_1","f09_19_N","f09_19_comment","f09_21_4","f09_21_3","f09_21_2","f09_21_1","f09_21_N","f09_21_comment","f09_22_4","f09_22_3","f09_22_2","f09_22_1","f09_22_N","f09_22_comment","f09_23_4","f09_23_3","f09_23_2","f09_23_1","f09_23_N","f09_23_comment","f09_24_4","f09_24_3","f09_24_2","f09_24_1","f09_24_N","f09_24_comment","f09_26_4","f09_26_3","f09_26_2","f09_26_1","f09_26_N","f09_26_comment","f09_27_4","f09_27_3","f09_27_2","f09_27_1","f09_27_N","f09_27_comment","f09_28_4","f09_28_3","f09_28_2","f09_28_1","f09_28_N","f09_28_comment","f09_29_4","f09_29_3","f09_29_2","f09_29_1","f09_29_N","f09_29_comment"];
+        const xml=keys.map(k=>'<w:t>{{'+k+'}}</w:t>').join('');
+        const result=renderP09ControlledXml(xml,'F.09-P.08',{opening_details:'Introduction: 4; Safety: 2',f09_2_4:'X'},[]);
+        expect(result).toContain('Introduction: 4; Safety: 2');expect(result.match(/<w:t>X<\/w:t>/g)).toHaveLength(1);
+    });
+});

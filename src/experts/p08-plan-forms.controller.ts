@@ -21,6 +21,14 @@ export class P08PlanFormsController{
         const data=await this.service.plan(this.code(form),from,to);
         return this.file(await this.service.export(data.form_code,format,getActorUserId(req)??'',data.fields,data.rows,{from,to}),data.form_code,format);
     }
+    @Get('f08/:expertId/export') async exportProfile(@Param('expertId',ParseUUIDPipe) expertId:string,@Query('format') format:string,@Req() req:SecurityRequest){
+        const data=await this.service.profileUpdate(expertId);
+        return this.file(await this.service.export(data.form_code,format,getActorUserId(req)??'',data.fields,data.rows,{expertId}),data.form_code,format);
+    }
+    @Get('f09/:expertId/:monitoringId/export') async exportWitness(@Param('expertId',ParseUUIDPipe) expertId:string,@Param('monitoringId',ParseUUIDPipe) monitoringId:string,@Query('format') format:string,@Req() req:SecurityRequest){
+        const data=await this.service.witness(expertId,monitoringId);
+        return this.file(await this.service.export(data.form_code,format,getActorUserId(req)??'',data.fields,data.rows,{expertId,monitoringId}),data.form_code,format);
+    }
     @Get('f05/:expertId/:trainingId/export') async exportEvaluation(@Param('expertId',ParseUUIDPipe) expertId:string,@Param('trainingId',ParseUUIDPipe) trainingId:string,@Query('format') format:string,@Req() req:SecurityRequest){
         const data=await this.service.evaluation(expertId,trainingId);
         return this.file(await this.service.export(data.form_code,format,getActorUserId(req)??'',data.fields,data.rows,{expertId,trainingId}),data.form_code,format);
