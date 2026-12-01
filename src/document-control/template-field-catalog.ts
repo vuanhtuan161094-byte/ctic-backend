@@ -7,6 +7,18 @@ export interface TemplateFieldDefinition {
 }
 
 export const TEMPLATE_FIELD_CATALOG: TemplateFieldDefinition[] = [
+    { token: 'evaluator_name', label: 'evaluator_name', group: 'P.08 — F.03/F.05/F.12', example: '{{evaluator_name}}' },
+    { token: 'evaluation_place', label: 'evaluation_place', group: 'P.08 — F.03/F.05/F.12', example: '{{evaluation_place}}' },
+    { token: 'evaluation_method', label: 'evaluation_method', group: 'P.08 — F.03/F.05/F.12', example: '{{evaluation_method}}' },
+    { token: 'evaluation_content', label: 'evaluation_content', group: 'P.08 — F.03/F.05/F.12', example: '{{evaluation_content}}' },
+    { token: 'evaluation_comment', label: 'evaluation_comment', group: 'P.08 — F.03/F.05/F.12', example: '{{evaluation_comment}}' },
+    { token: '#f03_rows', label: '#f03_rows', group: 'P.08 — F.03/F.05/F.12', example: '{{#f03_rows}}' },
+    { token: '/f03_rows', label: '/f03_rows', group: 'P.08 — F.03/F.05/F.12', example: '{{/f03_rows}}' },
+    { token: 'monitoring_content', label: 'monitoring_content', group: 'P.08 — F.03/F.05/F.12', example: '{{monitoring_content}}' },
+    { token: 'monitoring_time', label: 'monitoring_time', group: 'P.08 — F.03/F.05/F.12', example: '{{monitoring_time}}' },
+    { token: 'monitoring_method', label: 'monitoring_method', group: 'P.08 — F.03/F.05/F.12', example: '{{monitoring_method}}' },
+    { token: '#f12_rows', label: '#f12_rows', group: 'P.08 — F.03/F.05/F.12', example: '{{#f12_rows}}' },
+    { token: '/f12_rows', label: '/f12_rows', group: 'P.08 — F.03/F.05/F.12', example: '{{/f12_rows}}' },
     { token: 'department', label: 'department', group: 'P.08 — F.06/F.07', example: '{{department}}' },
     { token: 'main_jobs', label: 'main_jobs', group: 'P.08 — F.06/F.07', example: '{{main_jobs}}' },
     { token: 'supporting_jobs', label: 'supporting_jobs', group: 'P.08 — F.06/F.07', example: '{{supporting_jobs}}' },

@@ -8,6 +8,8 @@ const engine = require('../reports/runtime/ooxml-template-engine.cjs') as {
     writeZipEntries: (entries: Array<{name: string; data: Buffer}>, output: string) => void;
 };
 const CONTRACTS = {
+    'F.03-P.08': { repeat:'f03_rows',minimum:5,scalars:['draft_label','prepared_date'],columns:["row_no","topic","training_time","provider","full_name","job_title"] },
+    'F.12-P.08': { repeat:'f12_rows',minimum:5,scalars:['draft_label','prepared_date'],columns:["row_no","monitoring_content","monitoring_time","monitoring_method","full_name"] },
     'F.04-P.08': { repeat: 'f04_rows', minimum: 8,
         scalars: ['draft_label','topic','training_time','provider','trainer','prepared_date'],
         columns: ['row_no','full_name','male_birth_year','female_birth_year','job_title','signature'] },
@@ -22,6 +24,7 @@ const CONTRACTS = {
         columns: ['row_no','name','recognition_scope'] },
 } as const;
 const SCALAR_CONTRACTS = {
+    'F.05-P.08': ["draft_label","full_name","evaluator_name","assessment_date","evaluation_place","evaluation_method","evaluation_content","evaluation_comment","conclusion"],
     'F.06-P.08': ["draft_label","full_name","job_title","department","main_jobs","supporting_jobs","authority","assignment_date","competence_basis"],
     'F.07-P.08': ["draft_label","full_name","job_title","department","conclusion","assessment_date","required_actions","f07_1_1","f07_1_2","f07_1_3","f07_1_4","f07_1_5","f07_2_1","f07_2_2","f07_2_3","f07_2_4","f07_2_5","f07_3_1","f07_3_2","f07_3_3","f07_3_4","f07_3_5","f07_4_1","f07_4_2","f07_4_3","f07_4_4","f07_4_5","f07_5_1","f07_5_2","f07_5_3","f07_5_4","f07_5_5","f07_6_1","f07_6_2","f07_6_3","f07_6_4","f07_6_5","f07_7_1","f07_7_2","f07_7_3","f07_7_4","f07_7_5","f07_8_1","f07_8_2","f07_8_3","f07_8_4","f07_8_5","f07_9_1","f07_9_2","f07_9_3","f07_9_4","f07_9_5","f07_10_1","f07_10_2","f07_10_3","f07_10_4","f07_10_5"],
 } as const;
@@ -34,7 +37,7 @@ const token = /{{\s*([#/]?[A-Za-z0-9_]+)\s*}}/g;
 
 /** The approved DOCX package is preserved; only typed fields in its body are replaced. */
 export function renderP09ControlledXml(xml: string, code: FormCode, values: Fields, inputRows: Fields[]) {
-    if(code==='F.06-P.08'||code==='F.07-P.08'){
+    if(code==='F.05-P.08'||code==='F.06-P.08'||code==='F.07-P.08'){
         const fields:readonly string[]=SCALAR_CONTRACTS[code];
         const tokens=Array.from(xml.matchAll(token),m=>m[1]);
         if(inputRows.length||tokens.some(t=>!fields.includes(t))||fields.some(t=>tokens.filter(x=>x===t).length!==1))
