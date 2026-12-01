@@ -13,6 +13,7 @@ export const GHG_CRITERIA:Record<GhgRole,readonly string[]>={
  INDEPENDENT_REVIEWER:['prior_team_leader'],
 };
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex');
+const caseHash=(r:GhgCase)=>hash(JSON.stringify({expert_id:r.expert_id,sector:r.sector,standard_code:r.standard_code,qualification_role:r.qualification_role,payload_json:r.payload_json,created_by:r.created_by}));
 const parse=(v:string|null|undefined)=>{try{return JSON.parse(v??'{}')??{};}catch{return {};}};
 type GhgCase={id:string;expert_id:string;sector:string;standard_code:string;qualification_role:string;status:string;payload_json:string;created_by:string;created_at:Date};
 @Injectable()
@@ -65,7 +66,7 @@ export class P08GhgService {
   const proof=await tx.workflow_approvals.findFirst({where:{entity_type:'P08_GHG_DECISION',entity_id:record.id},orderBy:{step_no:'desc'}});
   const binding=parse(proof?.comment);
   const current=files.length===2&&files.every(f=>f.integrity)&&files.some(f=>f.document_type==='p08_ghg_evidence')&&files.some(f=>f.document_type==='p08_ghg_f10_signed');
-  let effective=record.status==='APPROVED'&&current&&proof?.status==='approved'&&binding.payload_sha256===hash(record.payload_json)&&
+  let effective=record.status==='APPROVED'&&current&&proof?.status==='approved'&&binding.payload_sha256===caseHash(record)&&
    binding.files_sha256===hash(JSON.stringify(files.map(f=>[f.id,f.sha256,f.version_no])));
   if(effective&&depth<3&&record.qualification_role!=='VERIFIER'){
    const prerequisite=record.qualification_role==='TEAM_LEADER'?'VERIFIER':'TEAM_LEADER';
@@ -119,7 +120,7 @@ export class P08GhgService {
    const status=dto.action==='APPROVE'?'APPROVED':dto.action==='REJECT'?'REJECTED':'SUSPENDED';
    const proof=await tx.workflow_approvals.create({data:{entity_type:'P08_GHG_DECISION',entity_id:id,step_no:(prior?.step_no??0)+1,
     approver_id:actor,status:dto.action==='APPROVE'?'approved':'rejected',approved_at:new Date(),comment:JSON.stringify({action:dto.action,note,
-      payload_sha256:hash(record.payload_json),files_sha256:hash(JSON.stringify(files.map(f=>[f.id,f.sha256,f.version_no]))),prerequisite_id:prerequisiteId})}});
+      payload_sha256:caseHash(record),files_sha256:hash(JSON.stringify(files.map(f=>[f.id,f.sha256,f.version_no]))),prerequisite_id:prerequisiteId})}});
    await tx.p08_ghg_cases.update({where:{id},data:{status}});
    await tx.audit_logs.create({data:{user_id:actor,action:'P08_GHG_'+dto.action,entity_type:'p08_ghg_case',entity_id:id,outcome:'SUCCESS',details_json:JSON.stringify({approval_id:proof.id})}});
    return {id,status};
