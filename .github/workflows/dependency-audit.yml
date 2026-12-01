@@ -30,8 +30,10 @@ jobs:
         if: failure()
         shell: bash
         run: |
+          set -e
+          node -e 'const fs=require("fs"),p=require("./package.json");p.overrides=p.overrides||{};p.dependencies.multer="2.5.0";p.overrides["@nestjs/platform-express"]={...(p.overrides["@nestjs/platform-express"]||{}),multer:"2.5.0"};p.overrides["@prisma/config"]={...(p.overrides["@prisma/config"]||{}),effect:"3.22.1"};p.overrides["brace-expansion@1.x"]="1.1.20";fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
+          npm install --package-lock-only --ignore-scripts --no-audit
           set +e
-          npm audit fix --package-lock-only --ignore-scripts
           npm audit --omit=dev --json > audit-candidate-runtime.json
           npm audit --json > audit-candidate-all.json
           set -e
