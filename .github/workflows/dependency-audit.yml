@@ -26,9 +26,24 @@ jobs:
           set -e
           node -e 'for(const f of ["audit-runtime.json","audit-all.json"]){const a=require("./"+f);console.log(f,JSON.stringify(a.metadata?.vulnerabilities??a.error??{}));for(const [name,v] of Object.entries(a.vulnerabilities??{}))console.log(name,v.severity,JSON.stringify(v.fixAvailable));if(!a.metadata)process.exitCode=1}'
           test "$runtime" = 0 && test "$all" = 0
+      - name: Produce reviewed non-forced remediation candidate
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          npm audit fix --package-lock-only --ignore-scripts
+          npm audit --omit=dev --json > audit-candidate-runtime.json
+          npm audit --json > audit-candidate-all.json
+          set -e
+          node -e 'for(const f of ["audit-candidate-runtime.json","audit-candidate-all.json"]){const a=require("./"+f);console.log(f,JSON.stringify(a.metadata?.vulnerabilities??a.error??{}))}'
+          git diff --stat -- package.json package-lock.json
+          git diff -- package.json package-lock.json > dependency-candidate.patch
+          node -e 'const fs=require("fs");const p=fs.readFileSync("dependency-candidate.patch","utf8");console.log("CMP_PATCH_START");for(const line of p.split("\n"))console.log("CMP_PATCH "+JSON.stringify(line));console.log("CMP_PATCH_END")'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: dependency-audit
-          path: audit-*.json
+          path: |
+            audit-*.json
+            dependency-candidate.patch
           retention-days: 7
