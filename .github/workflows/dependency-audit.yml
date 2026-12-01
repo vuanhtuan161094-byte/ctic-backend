@@ -1,0 +1,34 @@
+name: CMP Dependency Audit
+on:
+  push:
+    branches: [feature/ux-fix-batch01]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Audit dependency scopes
+        shell: bash
+        run: |
+          set +e
+          npm audit --omit=dev --json > audit-runtime.json
+          runtime=$?
+          npm audit --json > audit-all.json
+          all=$?
+          set -e
+          node -e 'for(const f of ["audit-runtime.json","audit-all.json"]){const a=require("./"+f);console.log(f,JSON.stringify(a.metadata?.vulnerabilities??a.error??{}));for(const [name,v] of Object.entries(a.vulnerabilities??{}))console.log(name,v.severity,JSON.stringify(v.fixAvailable));if(!a.metadata)process.exitCode=1}'
+          test "$runtime" = 0 && test "$all" = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-audit
+          path: audit-*.json
+          retention-days: 7

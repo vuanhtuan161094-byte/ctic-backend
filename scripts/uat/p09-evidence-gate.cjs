@@ -1,6 +1,8 @@
 'use strict';
 
 const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 
 const REQUIRED_SCENARIOS = Array.from({ length: 16 }, (_, index) =>
   `UAT-${String(index + 1).padStart(2, '0')}`);
@@ -81,6 +83,39 @@ function validateP09AcceptanceReport(report, expected = {}) {
   return { status: failures.length ? 'BLOCKED' : 'PASS', failures };
 }
 
+// The CLI requires actual files and byte hashes, not merely strings naming evidence.
+function verifyEvidenceFiles(report, rootDirectory) {
+  const failures=[], refs=new Set(), hashes=new Map();
+  const add=value=>{if(typeof value==='string')refs.add(value);};
+  const env=report.environment??{};
+  ['sql_identity_evidence','frontend_runtime_evidence','api_runtime_evidence'].forEach(k=>add(env[k]));
+  for(const id of REQUIRED_SCENARIOS){
+    const item=report.scenarios?.[id]??{};
+    add(item.ui_api_evidence);add(item.actor_evidence);
+    if(SQL_SCENARIOS.has(id))add(item.sql_readback_evidence);
+    if(ROLE_NEGATIVE_SCENARIOS.has(id))add(item.denied_role_evidence);
+  }
+  for(const r of report.sql_repeatability??[])add(r.proof_ref);
+  add(report.performance?.report_ref);add(report.performance?.sql_count_evidence);
+  for(const k of ['isolated_backup_restore','security_and_roles','monitoring','rollback','release_manifest'])add(report.release?.[k]?.proof_ref);
+  const root=fs.realpathSync(rootDirectory);
+  for(const ref of refs){
+    try{
+      if(!/^evidence\/[A-Za-z0-9_.\/-]+$/.test(ref)||ref.split('/').some(x=>x==='..'||x==='.'||!x))throw Error('unsafe reference');
+      const file=fs.realpathSync(path.resolve(root,ref));
+      if(!file.startsWith(root+path.sep))throw Error('outside evidence root');
+      const stat=fs.statSync(file);const entry=report.evidence_files?.[ref];
+      if(!stat.isFile()||stat.size<=0||stat.size>100*1024*1024||!entry||entry.size!==stat.size||!/^[a-f0-9]{64}$/i.test(entry.sha256??''))throw Error('missing or invalid manifest');
+      const sha=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+      if(sha!==entry.sha256.toLowerCase())throw Error('SHA mismatch');
+      hashes.set(ref,sha);
+    }catch{failures.push('evidence_files: '+ref);}
+  }
+  const repeatHashes=(report.sql_repeatability??[]).map(r=>hashes.get(r.proof_ref));
+  if(repeatHashes.length!==2||repeatHashes.some(x=>!x)||new Set(repeatHashes).size!==2)failures.push('sql_repeatability: distinct physical evidence bytes');
+  return failures;
+}
+
 if (require.main === module) {
   const filename = process.argv[2];
   if (!filename) {
@@ -91,6 +126,8 @@ if (require.main === module) {
       const report = JSON.parse(fs.readFileSync(filename, 'utf8'));
       const expected = { backend_sha: process.env.CMP_EXPECTED_BACKEND_SHA ?? '', frontend_sha: process.env.CMP_EXPECTED_FRONTEND_SHA ?? '' };
       const result = validateP09AcceptanceReport(report, expected);
+      if(result.status==='PASS')result.failures.push(...verifyEvidenceFiles(report,path.dirname(path.resolve(filename))));
+      result.status=result.failures.length?'BLOCKED':'PASS';
       console.log(JSON.stringify({ status: result.status, missing_or_invalid: result.failures }, null, 2));
       if (result.status !== 'PASS') process.exitCode = 1;
     } catch {
@@ -99,4 +136,4 @@ if (require.main === module) {
     }
   }
 }
-module.exports = { validateP09AcceptanceReport, REQUIRED_SCENARIOS };
+module.exports = { validateP09AcceptanceReport, verifyEvidenceFiles, REQUIRED_SCENARIOS };
