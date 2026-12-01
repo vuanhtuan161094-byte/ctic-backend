@@ -75,7 +75,7 @@
     "bcrypt": "^6.0.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
-    "multer": "^2.3.0",
+    "multer": "2.5.0",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "qrcode": "^1.5.4",
@@ -135,7 +135,11 @@
   },
   "overrides": {
     "@nestjs/platform-express": {
-      "multer": "2.3.0"
-    }
+      "multer": "2.5.0"
+    },
+    "@prisma/config": {
+      "effect": "3.22.1"
+    },
+    "brace-expansion@1.x": "1.1.20"
   }
 }
