@@ -693,6 +693,14 @@ export class DocumentFilesService {
             .trim()
             .toLowerCase()
             .replace(/-/g, '_');
+        if(normalizedEntityType==='expert_personnel') {
+            if(!(actor?.roles??[]).some(role=>role.trim().toUpperCase()==='ADMIN')||!uploadedBy) {
+                throw new ForbiddenException('Chỉ Admin được tải hồ sơ cam kết nhân sự');
+            }
+            if(dto.entity_type!=='expert_personnel'||dto.document_type!=='p08_f02_signed_commitment'||dto.file_kind!=='signed_scan') {
+                throw new BadRequestException('Hồ sơ F.02 phải dùng đúng mã và bản ký PDF');
+            }
+        }
         let controlledLibraryAccessHandled = false;
         if (['document_library_version', 'controlled_template_version'].includes(normalizedEntityType)) {
             const roles = new Set((actor?.roles ?? []).map((role) => role.trim().toUpperCase()));

@@ -1,13 +1,16 @@
 import {
     BadRequestException,
     ConflictException,
+    ForbiddenException,
     Injectable,
     NotFoundException,
 } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { renderP09ControlledForm } from '../common/p09-controlled-form';
-import { getStorageConfig } from '../common/storage-config';
+import { getStorageConfig, resolveDocumentStoragePath } from '../common/storage-config';
+import { verifyStoredFileIntegrity } from '../common/upload-security';
+import { Prisma } from '@prisma/client';
 import { convertDocxToPdf } from '../common/document-conversion';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'fs';
 import { join } from 'path';
@@ -393,6 +396,50 @@ export class ExpertsService {
                 _count.certificates,
             ),
         }));
+    }
+
+    private f02Integrity(file:{stored_name:string;file_size:number;sha256:string|null}) {
+        if(!file.sha256 || !/^[a-f0-9]{64}$/i.test(file.sha256)) return false;
+        try {verifyStoredFileIntegrity(resolveDocumentStoragePath(file.stored_name),file.file_size,file.sha256);return true;}
+        catch {return false;}
+    }
+    async getF02Status(expertId:string) {
+        await this.getExpertOrThrow(expertId);
+        const file=await this.prisma.documentFile.findFirst({where:{entity_type:'expert_personnel',entity_id:expertId,
+            document_type:'p08_f02_signed_commitment',file_kind:'signed_scan',is_current:true},orderBy:{version_no:'desc'}});
+        const approval=await this.prisma.workflow_approvals.findFirst({where:{entity_type:'P08_F02_EVIDENCE',entity_id:expertId},orderBy:{step_no:'desc'}});
+        let binding:{file_id?:string;sha256?:string}={};
+        try {binding=JSON.parse(approval?.comment??'{}');}catch {/* invalid evidence never passes */}
+        const integrity=file?this.f02Integrity(file):false;
+        const verified=Boolean(integrity&&file&&approval?.status==='approved'&&binding.file_id===file.id&&binding.sha256===file.sha256);
+        return {form_code:'F.02-P.08',expert_id:expertId,verified,integrity:file?(integrity?'verified':'failed'):'missing',
+            file:file?{id:file.id,original_name:file.original_name,version_no:file.version_no,sha256:file.sha256,uploaded_by:file.uploaded_by}:null,
+            verified_at:verified?approval?.approved_at:null,verified_by:verified?approval?.approver_id:null,
+            note:'Chỉ xác minh hồ sơ cam kết đã tải lên; không tự tạo chữ ký hoặc thay thế đánh giá tính khách quan theo khách hàng.'};
+    }
+    async verifyF02(expertId:string,fileId:string,note:string,actorId:string) {
+        if(!actorId?.trim()) throw new ForbiddenException('Thiếu tài khoản xác minh');
+        if(!note?.trim()||note.trim().length<20) throw new BadRequestException('Ghi rõ căn cứ đã đối chiếu bản ký F.02');
+        return this.prisma.$transaction(async tx=>{
+            await tx.$queryRaw`SELECT id FROM dbo.experts WITH (UPDLOCK,HOLDLOCK) WHERE id = ${expertId}`;
+            const expert=await tx.experts.findUnique({where:{id:expertId}});
+            if(!expert) throw new NotFoundException('Không tìm thấy chuyên gia');
+            const file=await tx.documentFile.findFirst({where:{id:fileId,entity_type:'expert_personnel',entity_id:expertId,
+                document_type:'p08_f02_signed_commitment',file_kind:'signed_scan',is_current:true}});
+            if(!file||!this.f02Integrity(file)) throw new ConflictException('Bản ký F.02 không còn hiện hành hoặc không đạt toàn vẹn');
+            if(!file.uploaded_by||[file.uploaded_by,expert.user_id].some(id=>id?.toLowerCase()===actorId.toLowerCase())) {
+                throw new ForbiddenException('Người xác minh phải khác người tải lên và người ký cam kết');
+            }
+            const prior=await tx.workflow_approvals.findFirst({where:{entity_type:'P08_F02_EVIDENCE',entity_id:expertId},orderBy:{step_no:'desc'}});
+            let binding:{file_id?:string;sha256?:string}={};try{binding=JSON.parse(prior?.comment??'{}');}catch{}
+            if(prior?.status==='approved'&&binding.file_id===file.id&&binding.sha256===file.sha256) throw new ConflictException('Bản ký đã được xác minh');
+            const approval=await tx.workflow_approvals.create({data:{entity_type:'P08_F02_EVIDENCE',entity_id:expertId,
+                step_no:(prior?.step_no??0)+1,approver_id:actorId,status:'approved',approved_at:new Date(),
+                comment:JSON.stringify({file_id:file.id,sha256:file.sha256,version_no:file.version_no,verification_note:note.trim()})}});
+            await tx.audit_logs.create({data:{user_id:actorId,action:'VERIFY_P08_F02_EVIDENCE',entity_type:'expert_personnel',entity_id:expertId,
+                outcome:'SUCCESS',details_json:JSON.stringify({approval_id:approval.id,file_id:file.id,sha256:file.sha256})}});
+            return {expert_id:expertId,verified:true,file_id:file.id,approval_id:approval.id};
+        },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
     }
 
     // F.04 uses explicitly selected training records, never inferred attendance.

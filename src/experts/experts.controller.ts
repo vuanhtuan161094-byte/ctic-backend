@@ -34,6 +34,7 @@ import { CompleteExpertMonitoringDto } from './dto/complete-expert-monitoring.dt
 import { CreateExpertMonitoringDto } from './dto/create-expert-monitoring.dto';
 import { CreateExpertTrainingDto } from './dto/create-expert-training.dto';
 import { PrepareF04DraftDto } from './dto/prepare-f04-draft.dto';
+import { VerifyF02Dto } from './dto/verify-f02.dto';
 import { EvaluateExpertTrainingDto } from './dto/evaluate-expert-training.dto';
 import { CreateExpertCertificateDto } from './dto/create-expert-certificate.dto';
 import { CreateExpertWorkExperienceDto } from './dto/create-expert-work-experience.dto';
@@ -268,6 +269,18 @@ export class ExpertsController {
         @Param('certificateId', ParseUUIDPipe) certificateId: string,
     ): Promise<unknown> {
         return this.expertsService.deleteCertificate(id, certificateId);
+    }
+
+    @Get(':id/f02-status')
+    @Roles('ADMIN')
+    @Permissions('experts.manage')
+    getF02Status(@Param('id',ParseUUIDPipe) id:string) {return this.expertsService.getF02Status(id);}
+
+    @Post(':id/f02-verify')
+    @Roles('ADMIN')
+    @Permissions('experts.manage')
+    verifyF02(@Param('id',ParseUUIDPipe) id:string,@Body() dto:VerifyF02Dto,@Req() request:AuthenticatedRequest) {
+        return this.expertsService.verifyF02(id,dto.file_id,dto.verification_note,request.user.userId);
     }
 
     @Get(':id/development')
