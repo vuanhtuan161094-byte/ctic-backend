@@ -732,6 +732,7 @@ model experts {
   training_records             expert_training_records[]
   monitoring_records           expert_monitoring_records[] @relation("ExpertMonitoringSubject")
   p08_personnel_records p08_personnel_records[]
+  p08_ghg_cases p08_ghg_cases[]
 
   @@index([profile_status])
   @@index([status])
@@ -1433,6 +1434,7 @@ model users {
   appeal_cases_reviewed                        appeal_cases[]                            @relation("AppealReviewer")
   appeal_cases_decided                         appeal_cases[]                            @relation("AppealDecisionOwner")
   p08_personnel_records_created p08_personnel_records[] @relation("P08PersonnelRecorder")
+  p08_ghg_cases_created p08_ghg_cases[] @relation("P08GhgRecorder")
 }
 
 model work_items {
@@ -2815,4 +2817,20 @@ model p08_personnel_records {
   creator users @relation("P08PersonnelRecorder",fields:[created_by],references:[id],onDelete:NoAction,onUpdate:NoAction,map:"FK_p08_personnel_actor")
 
   @@index([expert_id,form_code,reference_date],map:"IX_p08_personnel_expert_form_date")
+}
+
+model p08_ghg_cases {
+  id String @id(map:"PK_p08_ghg_cases") @default(dbgenerated("newid()"),map:"DF_p08_ghg_id") @db.UniqueIdentifier
+  expert_id String @db.UniqueIdentifier
+  sector String @db.NVarChar(200)
+  standard_code String @db.NVarChar(100)
+  qualification_role String @db.NVarChar(40)
+  status String @default("DRAFT",map:"DF_p08_ghg_status") @db.NVarChar(20)
+  payload_json String @db.NVarChar(Max)
+  created_by String @db.UniqueIdentifier
+  created_at DateTime @default(now(),map:"DF_p08_ghg_created") @db.DateTime2
+  updated_at DateTime @default(now(),map:"DF_p08_ghg_updated") @updatedAt @db.DateTime2
+  expert experts @relation(fields:[expert_id],references:[id],onDelete:NoAction,onUpdate:NoAction,map:"FK_p08_ghg_expert")
+  creator users @relation("P08GhgRecorder",fields:[created_by],references:[id],onDelete:NoAction,onUpdate:NoAction,map:"FK_p08_ghg_actor")
+  @@index([expert_id,qualification_role,status],map:"IX_p08_ghg_expert_role_status")
 }

@@ -701,6 +701,12 @@ export class DocumentFilesService {
                 throw new BadRequestException('Hồ sơ F.02 phải dùng đúng mã và bản ký PDF');
             }
         }
+        if(normalizedEntityType==='p08_ghg_case') {
+            if(!(actor?.roles??[]).some(r=>r.trim().toUpperCase()==='ADMIN')||!uploadedBy)throw new ForbiddenException('Hồ sơ GHG chỉ Admin được tải lên');
+            if(dto.entity_type!=='p08_ghg_case'||!['p08_ghg_evidence','p08_ghg_f10_signed'].includes(dto.document_type)||
+                (dto.document_type==='p08_ghg_f10_signed'?dto.file_kind!=='signed_scan':dto.file_kind!=='attachment')||
+                !file.originalname.toLowerCase().endsWith('.pdf'))throw new BadRequestException('Chỉ nhận PDF hồ sơ bằng chứng hoặc F.10.03 đã ký');
+        }
         let controlledLibraryAccessHandled = false;
         if (['document_library_version', 'controlled_template_version'].includes(normalizedEntityType)) {
             const roles = new Set((actor?.roles ?? []).map((role) => role.trim().toUpperCase()));
