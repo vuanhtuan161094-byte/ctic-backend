@@ -78,6 +78,14 @@ export class ExpertsController {
         return this.expertsService.findAll(search, status);
     }
 
+    @Get('f11-register')
+    @Roles('ADMIN', 'COORDINATOR')
+    @Permissions('experts.read')
+    @ApiOperation({ summary: 'F.11-P.08 — trích xuất danh sách năng lực đang hiệu lực (chưa ký)' })
+    getF11Register() {
+        return this.expertsService.getF11Register();
+    }
+
     @Get('overview')
     @Roles('ADMIN', 'COORDINATOR', 'LEAD_AUDITOR', 'TECHNICAL_REVIEWER')
     @Permissions('experts.read')

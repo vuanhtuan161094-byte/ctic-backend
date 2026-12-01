@@ -389,6 +389,37 @@ export class ExpertsService {
         }));
     }
 
+    // F.11 is a read-only snapshot, not a newly approved personnel roster.
+    async getF11Register() {
+        const today = this.startOfUtcDay();
+        const scopes = await this.prisma.expert_competencies.findMany({
+            where: {
+                approval_status:'APPROVED', approved_at:{not:null},
+                competency_role:{in:['AUDITOR','LEAD_AUDITOR','TECHNICAL_EXPERT']},
+                effective_date:{lte:today},
+                OR:[{expiry_date:null},{expiry_date:{gte:today}}],
+                experts:{status:'active',profile_status:'APPROVED',user_id:{not:null},user_account:{is:{status:'active'}}},
+            },
+            orderBy:[{experts:{full_name:'asc'}},{standard_code:'asc'},{iaf_code:'asc'},{id:'asc'}],
+            select:{
+                id:true,standard_code:true,competency_role:true,competency_level:true,scope_level:true,
+                iaf_code:true,nace_code:true,nace_revision:true,scope_description:true,approved_at:true,
+                experts:{select:{employee_code:true,full_name:true}},
+            },
+        });
+        const rows=scopes.map((scope,index)=>({
+            row_no:index+1,competency_id:scope.id,expert_code:scope.experts.employee_code ?? '',
+            full_name:scope.experts.full_name,criteria:scope.standard_code,level:scope.competency_role+' / '+scope.competency_level,
+            technical_cluster:'',iaf_code:scope.iaf_code,economic_sector:scope.scope_description ?? '',
+            nace_code:scope.nace_revision==='NACE_REV_2' ? scope.nace_code ?? '' : '',
+            nace_revision:scope.nace_revision ?? '',critical_iaf_code:'',approved_date:scope.approved_at?.toISOString().slice(0,10) ?? '',
+        }));
+        return {form_code:'F.11-P.08',as_of:today.toISOString().slice(0,10),unsigned:true,
+            missing_master_fields:['technical_cluster','critical_iaf_code'],
+            note:'Bản trích xuất dự thảo. Nhóm ngành và IAF trọng yếu cần dữ liệu được duyệt; không dùng để thay quyết định chỉ định đoàn.',
+            rows};
+    }
+
     async getOverview() {
         const now = new Date();
         const startOfToday = new Date(Date.UTC(
@@ -1861,6 +1892,9 @@ export class ExpertsService {
 
     async approveProfile(id: string, approvedBy: string) {
         const expert = await this.getExpertOrThrow(id);
+        if (!approvedBy?.trim() || expert.user_id?.toLowerCase() === approvedBy.toLowerCase()) {
+            throw new BadRequestException('Không được tự phê duyệt hồ sơ chuyên gia hoặc thiếu tài khoản phê duyệt');
+        }
 
         if (!expert.user_id) {
             throw new BadRequestException(
@@ -1871,7 +1905,7 @@ export class ExpertsService {
         await this.getAccountOrThrow(expert.user_id);
 
         return this.prisma.experts.update({
-            where: { id },
+            where: { id, updated_at: expert.updated_at },
             data: {
                 profile_status: 'APPROVED',
                 approved_by: approvedBy,
