@@ -7,6 +7,7 @@ import {createHash} from 'crypto';
 import {mkdtempSync,mkdirSync,readFileSync,rmSync} from 'fs';
 import {join} from 'path';
 import {P08GhgService} from './p08-ghg.service';
+import {f10Snapshot,f10AssessmentStatus} from './p08-f10-review';
 type Code='F.03-P.08'|'F.05-P.08'|'F.12-P.08'|'F.08-P.08'|'F.09-P.08'|'F.08.02-P.08'|'F.10.02-P.08'|'F.10.03-P.08';
 const day=(d:Date|null|undefined)=>d?.toISOString().slice(0,10)??'';
 const methods:Record<string,string>={WITNESS:'Đánh giá chứng kiến',AUDIT_REPORT_REVIEW:'Xem xét báo cáo đánh giá',
@@ -160,7 +161,13 @@ export class P08PlanFormsService {
         const fields:Record<string,unknown>={...identity,expert_code:expert.employee_code??'',draft_label:'DỰ THẢO CHƯA KÝ — KHÔNG THAY QUYẾT ĐỊNH PHÊ DUYỆT',
             evidence_index:['Phạm vi xem xét: '+scope.standard_code+' / '+scope.competency_role+' / IAF '+scope.iaf_code+(scope.nace_code?' / NACE '+scope.nace_code:''),
                 'Bằng chứng tham chiếu (chưa phân loại theo tiêu chí):',index||'Chưa có bằng chứng còn hiệu lực'].join('\n')};
+        const assessment=await f10AssessmentStatus(this.prisma,scope.id,await f10Snapshot(this.prisma,scope.id));
         for(let i=1;i<=7;i++)fields['general_'+i]='';
+        if(assessment.valid){
+            fields.evidence_index=String(fields.evidence_index)+'\nMã đối chiếu: '+assessment.assessment_id;
+            for(const item of assessment.criteria)fields['general_'+item.criterion]=({SATISFIED:'Đạt',NOT_SATISFIED:'Không đạt',NOT_APPLICABLE:'Không áp dụng'}[item.result])+': '+item.finding+
+                '\n'+item.evidence_ids.map(id=>{const e=evidence.find(x=>x.id===id);return e?e.title+' ['+(e.reference_no??id)+']':id;}).join('; ');
+        }
         const rows={f10_technical:[],f10_practice:[],f10_witness:[],
             f10_other:evidence.filter(r=>r.evidence_type==='INTERVIEW_TEST').map(r=>({assessment_date:day(r.evidence_date),assessment_content:r.title+(r.reference_no?' ['+r.reference_no+']':''),assessment_result:r.result??''})),
             f10_result:[]};

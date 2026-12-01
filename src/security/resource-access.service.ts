@@ -1307,6 +1307,11 @@ export class ResourceAccessService {
         actor: ResourceActor,
     ) {
         const entityType = this.normalizeEntityType(ref.entity_type);
+        if(entityType==='p08_f10_scope') {
+            if(!normalizeRoles(actor.roles).includes('ADMIN'))throw new ForbiddenException('F.10 bảo mật chỉ Admin được truy cập');
+            if(!await this.prisma.expert_competencies.findFirst({where:{id:ref.entity_id,management_system:{in:['QMS','EMS','OHSMS']}},select:{id:true}}))throw new ForbiddenException('Không tìm thấy phạm vi F.10');
+            return;
+        }
         if(entityType==='p08_ghg_case') {
             if(!normalizeRoles(actor.roles).includes('ADMIN'))throw new ForbiddenException('Hồ sơ GHG bảo mật chỉ Admin được truy cập');
             if(!await this.prisma.p08_ghg_cases.findUnique({where:{id:ref.entity_id},select:{id:true}}))throw new ForbiddenException('Không tìm thấy hồ sơ GHG');
@@ -1384,7 +1389,7 @@ export class ResourceAccessService {
         actor: ResourceActor,
     ) {
         if(!normalizeRoles(actor.roles).includes('ADMIN')) {
-            documents=documents.filter(document=>!['expert_personnel','p08_ghg_case'].includes(this.normalizeEntityType(document.entity_type)));
+            documents=documents.filter(document=>!['expert_personnel','p08_ghg_case','p08_f10_scope'].includes(this.normalizeEntityType(document.entity_type)));
         }
         const accessible =
             await this.getAccessibleProjectIds(

@@ -7,7 +7,7 @@ import {Permissions} from '../auth/permissions.decorator';
 import {getActorUserId} from '../security/security-request';
 import type {SecurityRequest} from '../security/security-request';
 import {P08GovernanceService} from './p08-governance.service';
-import {CreateF06DraftDto,RecordF07Dto,P08DecisionNoteDto,F07EffectivenessDto} from './dto/p08-governance.dto';
+import {CreateF06DraftDto,RecordF07Dto,P08DecisionNoteDto,F07EffectivenessDto,F10AssessmentDto} from './dto/p08-governance.dto';
 
 @Controller('p08/personnel')
 @UseGuards(JwtAuthGuard,RolesGuard,PermissionsGuard)
@@ -40,6 +40,9 @@ export class P08GovernanceController {
         return this.service.recordF07(id,dto,getActorUserId(req)??'');
     }
     @Get('f10-authority') f10Authority(@Req() req:SecurityRequest){return this.service.f10Authority(getActorUserId(req)??'');}
+    @Post(':id/f10-assessment/:scopeId') saveF10(@Param('id',ParseUUIDPipe) id:string,@Param('scopeId',ParseUUIDPipe) scopeId:string,@Body() dto:F10AssessmentDto,@Req() req:SecurityRequest){
+        return this.service.saveF10(id,scopeId,dto.criteria,getActorUserId(req)??'');
+    }
     @Post(':id/f10-review/:scopeId') reviewF10(@Param('id',ParseUUIDPipe) id:string,@Param('scopeId',ParseUUIDPipe) scopeId:string,@Body() dto:P08DecisionNoteDto,@Req() req:SecurityRequest){
         return this.service.reviewF10(id,scopeId,dto.note,getActorUserId(req)??'');
     }

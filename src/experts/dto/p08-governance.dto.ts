@@ -1,5 +1,5 @@
 import {Type} from 'class-transformer';
-import {ArrayMinSize,ArrayMaxSize,IsArray,IsDateString,IsInt,IsIn,IsString,Length,Max,Min,ValidateNested} from 'class-validator';
+import {ArrayMinSize,ArrayMaxSize,IsArray,IsDateString,IsInt,IsIn,IsString,IsUUID,Length,Max,Min,ValidateNested} from 'class-validator';
 export class CreateF06DraftDto {
     @IsDateString() assignment_date!:string;
     @IsString() @Length(1,100) job_title!:string;
@@ -35,4 +35,14 @@ export class F07EffectivenessDto {
     @IsDateString() verification_date!:string;
     @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10) @ValidateNested({each:true}) @Type(()=>F07EffectivenessResultDto)
     results!:F07EffectivenessResultDto[];
+}
+
+export class F10CriterionDto {
+ @IsInt() @Min(1) @Max(7) criterion!:number;
+ @IsIn(['SATISFIED','NOT_SATISFIED','NOT_APPLICABLE']) result!:'SATISFIED'|'NOT_SATISFIED'|'NOT_APPLICABLE';
+ @IsArray() @ArrayMaxSize(100) @IsUUID(undefined,{each:true}) evidence_ids!:string[];
+ @IsString() @Length(10,4000) finding!:string;
+}
+export class F10AssessmentDto {
+ @IsArray() @ArrayMinSize(7) @ArrayMaxSize(7) @ValidateNested({each:true}) @Type(()=>F10CriterionDto) criteria!:F10CriterionDto[];
 }

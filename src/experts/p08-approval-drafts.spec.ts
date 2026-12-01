@@ -1,4 +1,5 @@
 import {P08PlanFormsService} from './p08-plan-forms.service';
+jest.mock('./p08-f10-review',()=>({f10Snapshot:jest.fn().mockResolvedValue({}),f10AssessmentStatus:jest.fn().mockResolvedValue({valid:false})}));
 import {renderP09ControlledXml} from '../common/p09-controlled-form';
 describe('P08 distinct GHG and QMS draft exports',()=>{
     const subject={full_name:'Expert A',employee_code:'QMS-001'};

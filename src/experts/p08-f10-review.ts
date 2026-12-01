@@ -38,11 +38,53 @@ export async function f10Snapshot(tx:Prisma.TransactionClient,id:string){
     return {scope,evidence,integrity,sourceValid,hash:createHash('sha256').update(JSON.stringify({subject,evidence,files,latestSubmit,
         criteria:{id:todaySource?.id,sha256:sourceFile?.sha256,attestation:attestation?.id}})).digest('hex')};
 }
+export const F10_GENERAL_LABELS=['Thực tiễn quản lý kinh doanh','Nguyên tắc và kỹ thuật đánh giá','Tiêu chuẩn hệ thống quản lý cụ thể','Quá trình của tổ chức chứng nhận','Lĩnh vực hoạt động của khách hàng','Đánh giá và chứng nhận hệ thống quản lý môi trường','Các khía cạnh cụ thể'] as const;
+export type F10Criterion={criterion:number;result:'SATISFIED'|'NOT_SATISFIED'|'NOT_APPLICABLE';evidence_ids:string[];finding:string};
+export function validateF10Assessment(criteria:F10Criterion[],allowed:Set<string>){
+    if(!Array.isArray(criteria)||criteria.length!==7||new Set(criteria.map(c=>c.criterion)).size!==7||
+        criteria.some(c=>!Number.isInteger(c.criterion)||c.criterion<1||c.criterion>7||!['SATISFIED','NOT_SATISFIED','NOT_APPLICABLE'].includes(c.result)||
+            typeof c.finding!=='string'||c.finding.trim().length<10||!Array.isArray(c.evidence_ids)||
+            new Set(c.evidence_ids).size!==c.evidence_ids.length||c.evidence_ids.some(id=>!allowed.has(id))||
+            (c.result==='SATISFIED'&&!c.evidence_ids.length)))throw new BadRequestException('Cần đối chiếu đủ 7 nhóm tiêu chí và bằng chứng thuộc phạm vi hiện hành');
+    return [...criteria].sort((a,b)=>a.criterion-b.criterion).map(c=>({...c,finding:c.finding.trim()}));
+}
+export async function f10AssessmentStatus(tx:Prisma.TransactionClient,id:string,snapshot:Awaited<ReturnType<typeof f10Snapshot>>){
+    const a=await tx.workflow_approvals.findFirst({where:{entity_type:'P08_F10_ASSESSMENT',entity_id:id},orderBy:{step_no:'desc'}});
+    let binding:{snapshot_sha256?:string;criteria?:F10Criterion[]}={};try{binding=JSON.parse(a?.comment??'{}')??{};}catch{}
+    let valid=false;let criteria:F10Criterion[]=[];
+    try{if(a?.status==='approved'&&binding.snapshot_sha256===snapshot.hash&&snapshot.sourceValid&&snapshot.integrity){
+        criteria=validateF10Assessment(binding.criteria??[],new Set(snapshot.evidence.map(e=>e.id)));valid=true;
+    }}catch{}
+    const file=await tx.documentFile.findFirst({where:{entity_type:'p08_f10_scope',entity_id:id,document_type:'p08_f10_signed',file_kind:'signed_scan',is_current:true},orderBy:{version_no:'desc'}});
+    let integrity=false;
+    try{if(file?.sha256){verifyStoredFileIntegrity(resolveDocumentStoragePath(file.stored_name),file.file_size,file.sha256);integrity=true;}}catch{}
+    return {valid,criteria,assessment_id:valid?a?.id??null:null,recorded_by:valid?a?.approver_id??null:null,
+        signed_file:file?{id:file.id,sha256:file.sha256,version_no:file.version_no,original_name:file.original_name,uploaded_by:file.uploaded_by,integrity}:null};
+}
+export async function saveF10Assessment(tx:Prisma.TransactionClient,expertId:string,id:string,actor:string,criteria:F10Criterion[]){
+    if(!actor)throw new ForbiddenException('Thiếu tài khoản ghi nhận');
+    await tx.$queryRaw`SELECT id FROM dbo.expert_competencies WITH (UPDLOCK,HOLDLOCK) WHERE id = ${id}`;
+    const snapshot=await f10Snapshot(tx,id),{scope,evidence}=snapshot;
+    if(scope.expert_id!==expertId)throw new NotFoundException('Phạm vi không thuộc nhân sự');
+    if(scope.experts.user_id?.toLowerCase()===actor.toLowerCase())throw new ForbiddenException('Không tự đối chiếu năng lực của mình');
+    if(!f10Covered(scope.management_system)||scope.approval_status!=='PENDING_APPROVAL'||!snapshot.integrity||!snapshot.sourceValid)
+        throw new ConflictException('Cần phạm vi chờ duyệt và F.01/bằng chứng còn hiệu lực');
+    const checked=validateF10Assessment(criteria,new Set(evidence.map(e=>e.id)));
+    const prior=await tx.workflow_approvals.findFirst({where:{entity_type:'P08_F10_ASSESSMENT',entity_id:id},orderBy:{step_no:'desc'}});
+    const record=await tx.workflow_approvals.create({data:{entity_type:'P08_F10_ASSESSMENT',entity_id:id,step_no:(prior?.step_no??0)+1,
+        status:'approved',approver_id:actor,approved_at:new Date(),comment:JSON.stringify({snapshot_sha256:snapshot.hash,criteria:checked})}});
+    await tx.audit_logs.create({data:{user_id:actor,action:'P08_F10_ASSESSMENT_RECORD',entity_type:'expert_competency',entity_id:id,outcome:'SUCCESS',
+        details_json:JSON.stringify({record_id:record.id,snapshot_sha256:snapshot.hash})}});
+    return {assessment_id:record.id,approval_granted:false};
+}
 export async function f10ReviewStatus(tx:Prisma.TransactionClient,id:string){
     const snapshot=await f10Snapshot(tx,id);
     const proof=await tx.workflow_approvals.findFirst({where:{entity_type:'P08_F10_REVIEW',entity_id:id},orderBy:{step_no:'desc'}});
-    let binding:{snapshot_sha256?:string;note?:string}={};try{binding=JSON.parse(proof?.comment??'{}')??{};}catch{}
-    return {reviewed:snapshot.integrity&&snapshot.sourceValid&&proof?.status==='approved'&&binding.snapshot_sha256===snapshot.hash,reviewer:proof?.approver_id??null,snapshot};
+    const assessment=await f10AssessmentStatus(tx,id,snapshot);
+    let binding:{snapshot_sha256?:string;assessment_id?:string;signed_id?:string;signed_sha256?:string;note?:string}={};try{binding=JSON.parse(proof?.comment??'{}')??{};}catch{}
+    return {reviewed:snapshot.integrity&&snapshot.sourceValid&&assessment.valid&&assessment.signed_file?.integrity===true&&proof?.status==='approved'&&
+        binding.snapshot_sha256===snapshot.hash&&binding.assessment_id===assessment.assessment_id&&binding.signed_id===assessment.signed_file.id&&binding.signed_sha256===assessment.signed_file.sha256,
+        reviewer:proof?.approver_id??null,snapshot,assessment};
 }
 export async function assertF10Approval(tx:Prisma.TransactionClient,id:string,actor:string,system:string){
     if(!f10Enforced()||!f10Covered(system))return;
@@ -61,10 +103,14 @@ export async function recordF10Review(tx:Prisma.TransactionClient,expertId:strin
         throw new ConflictException('Chỉ thẩm xét F.10.02 cho phạm vi QMS/EMS/OH&SMS đang chờ phê duyệt và nhân sự hợp lệ');
     if(!state.snapshot.integrity||!state.snapshot.sourceValid)throw new ConflictException('Nguồn F.01 hoặc tệp bằng chứng F.10 không còn toàn vẹn');
     if(!evidence.length)throw new ConflictException('Cần bằng chứng năng lực còn hiệu lực, không chỉ tóm tắt');
+    const a=state.assessment;
+    if(!a.valid||a.criteria.some(c=>c.result==='NOT_SATISFIED'))throw new ConflictException('Cần đối chiếu đủ 7 nhóm tiêu chí, không còn tiêu chí không đạt');
+    if(!a.signed_file?.integrity||!a.signed_file.uploaded_by)throw new ConflictException('Cần F.10.02 đã ký, toàn vẹn');
+    if([a.recorded_by,a.signed_file.uploaded_by].some(x=>x?.toLowerCase()===actor.toLowerCase()))throw new ForbiddenException('Người thẩm xét phải khác người ghi nhận và người tải bản ký');
     if(state.reviewed)throw new ConflictException('Phiên bản bằng chứng này đã được thẩm xét');
     const prior=await tx.workflow_approvals.findFirst({where:{entity_type:'P08_F10_REVIEW',entity_id:id},orderBy:{step_no:'desc'}});
     const proof=await tx.workflow_approvals.create({data:{entity_type:'P08_F10_REVIEW',entity_id:id,step_no:(prior?.step_no??0)+1,
-        approver_id:actor,status:'approved',approved_at:new Date(),comment:JSON.stringify({snapshot_sha256:hash,note:note.trim(),evidence_ids:evidence.map(e=>e.id)})}});
+        approver_id:actor,status:'approved',approved_at:new Date(),comment:JSON.stringify({snapshot_sha256:hash,note:note.trim(),evidence_ids:evidence.map(e=>e.id),assessment_id:a.assessment_id,signed_id:a.signed_file.id,signed_sha256:a.signed_file.sha256})}});
     await tx.audit_logs.create({data:{user_id:actor,action:'P08_F10_REVIEW',entity_type:'expert_competency',entity_id:id,outcome:'SUCCESS',
         details_json:JSON.stringify({approval_id:proof.id,snapshot_sha256:hash})}});
     return {reviewed:true,approval_granted:false};
