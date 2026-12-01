@@ -6,7 +6,8 @@ import { randomUUID } from 'crypto';
 import { existsSync, mkdirSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { DocumentFilesService } from '../document-files/document-files.service';
-import { getStorageConfig } from '../common/storage-config';
+import { getStorageConfig, resolveDocumentStoragePath } from '../common/storage-config';
+import { verifyStoredFileIntegrity } from '../common/upload-security';
 import { convertDocxToPdf } from '../common/document-conversion';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApproveP09RecognizedListDto, CreateP09RecognizedListDto } from './dto/p09-f16.dto';
@@ -222,6 +223,17 @@ export class P09F16Service {
         }
     }
 
+    private verifySignedEvidence(file: { stored_name: string; file_size: number; sha256: string | null }) {
+        if (!file.sha256 || !/^[a-f0-9]{64}$/i.test(file.sha256)) {
+            throw new ConflictException('Bản ký F.16 thiếu SHA-256 hợp lệ');
+        }
+        try {
+            verifyStoredFileIntegrity(resolveDocumentStoragePath(file.stored_name), file.file_size, file.sha256);
+        } catch {
+            throw new ConflictException('Bản ký F.16 không đạt kiểm tra toàn vẹn hoặc không còn trong kho hồ sơ');
+        }
+    }
+
     async issueStatus(id: string) {
         const item = await this.prisma.p09_recognized_certification_bodies.findUnique({ where: { id } });
         if (!item) throw new NotFoundException('Không tìm thấy phiên bản F.16');
@@ -237,11 +249,19 @@ export class P09F16Service {
         });
         let evidence: {signed_file_id?: string; sha256?: string} = {};
         try { evidence = JSON.parse(decision?.comment ?? '{}'); } catch { /* fail-closed */ }
-        const issued = Boolean(item.status === 'approved' && current?.sha256 && decision &&
+        let integrityVerified = false;
+        if (current) {
+            try {
+                this.verifySignedEvidence(current);
+                integrityVerified = true;
+            } catch { /* Missing or altered physical evidence must not appear issued. */ }
+        }
+        const issued = Boolean(integrityVerified && item.status === 'approved' && current?.sha256 && decision &&
             evidence.signed_file_id === current.id && evidence.sha256 === current.sha256);
         return {
             form_code: 'F.16-P.09', revision_no: item.revision_no,
             official_issued: issued,
+            signed_file_integrity: current ? (integrityVerified ? 'verified' : 'failed') : 'missing',
             signed_file_id: current?.id ?? null,
             signed_file_sha256: current?.sha256 ?? null,
             issued_by: issued ? decision?.approver_id : null,
@@ -278,6 +298,7 @@ export class P09F16Service {
             if (!signed.uploaded_by || signed.uploaded_by.toLowerCase() === publisher.toLowerCase()) {
                 throw new ForbiddenException('Không có người tải bản ký độc lập để xác nhận phát hành');
             }
+            this.verifySignedEvidence(signed);
             const prior = await tx.workflow_approvals.findFirst({
                 where: { entity_type: 'P09_F16_OFFICIAL_ISSUE', entity_id: id },
                 orderBy: { step_no: 'desc' },
