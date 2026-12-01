@@ -731,6 +731,7 @@ model experts {
   proposed_application_reviews application_reviews[]       @relation("ApplicationReviewProposedAuditor")
   training_records             expert_training_records[]
   monitoring_records           expert_monitoring_records[] @relation("ExpertMonitoringSubject")
+  p08_personnel_records p08_personnel_records[]
 
   @@index([profile_status])
   @@index([status])
@@ -1431,6 +1432,7 @@ model users {
   appeal_cases_owned                           appeal_cases[]                            @relation("AppealOwner")
   appeal_cases_reviewed                        appeal_cases[]                            @relation("AppealReviewer")
   appeal_cases_decided                         appeal_cases[]                            @relation("AppealDecisionOwner")
+  p08_personnel_records_created p08_personnel_records[] @relation("P08PersonnelRecorder")
 }
 
 model work_items {
@@ -2795,4 +2797,22 @@ model p09_recognized_certification_bodies {
   created_at         DateTime @default(now(), map: "DF_p09_f16_created_at")
 
   @@index([status, revision_no], map: "IX_p09_f16_status_revision")
+}
+
+model p08_personnel_records {
+  id String @id(map: "PK_p08_personnel_records") @default(dbgenerated("newid()"), map: "DF_p08_personnel_id") @db.UniqueIdentifier
+  expert_id String @db.UniqueIdentifier
+  form_code String @db.NVarChar(20)
+  status String @db.NVarChar(20)
+  reference_date DateTime @db.Date
+  next_review_date DateTime? @db.Date
+  payload_json String @db.NVarChar(Max)
+  criteria_template_id String? @db.UniqueIdentifier
+  criteria_sha256 String? @db.NVarChar(64)
+  created_by String @db.UniqueIdentifier
+  created_at DateTime @default(now(), map: "DF_p08_personnel_created_at") @db.DateTime2
+  expert experts @relation(fields:[expert_id],references:[id],onDelete:NoAction,onUpdate:NoAction,map:"FK_p08_personnel_expert")
+  creator users @relation("P08PersonnelRecorder",fields:[created_by],references:[id],onDelete:NoAction,onUpdate:NoAction,map:"FK_p08_personnel_actor")
+
+  @@index([expert_id,form_code,reference_date],map:"IX_p08_personnel_expert_form_date")
 }

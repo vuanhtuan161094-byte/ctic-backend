@@ -1,0 +1,6 @@
+# P.08 R4 — controlled personnel records (2026-12-01)
+- F.01: reads the exact effective controlled DOCX with physical hash. QA authors the original matrix, QMR approves outside or through duly authorized document control. ADMIN alone is not presumed QMR. F.01 source is not published to the public repo.
+- F.06: immutable DRAFT, approved personnel profile + verified F.01 source + explicit competence basis, main/supporting tasks and authority. QMR decision and assignee acknowledgment remain pending; this does not grant permission or assign an audit.
+- F.07: immutable RECORDED assessment, ten original criteria, scores 1–5, mandatory action for every criterion scored 1–2, annual next date. QMR follow-up and actual sign-off remain separate.
+- F.10: read-only evidence checklist from selected scope and active evidence; does not grant approval, infer audit counts from files, or infer technical clusters. P.08 §4.2.1 (technical expert experience two years) and F.01 original (three years) require owner resolution. No automated equivalence or GHG approvals.
+- Migration 20261201083000_p08_personnel_records is additive, not executed by authoring or CI. Deploy only to dedicated isolated staging first; exact SHA UAT and QMR authority mapping required before formal acceptance.

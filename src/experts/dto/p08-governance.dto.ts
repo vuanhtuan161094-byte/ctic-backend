@@ -1,0 +1,24 @@
+import {Type} from 'class-transformer';
+import {ArrayMinSize,ArrayMaxSize,IsArray,IsDateString,IsInt,IsString,Length,Max,Min,ValidateNested} from 'class-validator';
+export class CreateF06DraftDto {
+    @IsDateString() assignment_date!:string;
+    @IsString() @Length(1,100) job_title!:string;
+    @IsString() @Length(1,100) department!:string;
+    @IsString() @Length(10,4000) competence_basis!:string;
+    @IsString() @Length(1,4000) main_jobs!:string;
+    @IsString() @Length(1,4000) supporting_jobs!:string;
+    @IsString() @Length(1,4000) authority!:string;
+}
+export class F07RatingDto {
+    @IsInt() @Min(1) @Max(10) criterion!:number;
+    @IsInt() @Min(1) @Max(5) score!:number;
+    @IsString() @Length(0,2000) required_action!:string;
+}
+export class RecordF07Dto {
+    @IsDateString() assessment_date!:string;
+    @IsString() @Length(1,100) job_title!:string;
+    @IsString() @Length(1,100) department!:string;
+    @IsString() @Length(1,4000) conclusion!:string;
+    @IsArray() @ArrayMinSize(10) @ArrayMaxSize(10) @ValidateNested({each:true}) @Type(()=>F07RatingDto)
+    ratings!:F07RatingDto[];
+}

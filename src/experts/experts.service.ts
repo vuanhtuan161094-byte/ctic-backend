@@ -547,7 +547,7 @@ export class ExpertsService {
         });
         const rows=scopes.map((scope,index)=>({
             row_no:index+1,competency_id:scope.id,expert_code:scope.experts.employee_code ?? '',
-            full_name:scope.experts.full_name,criteria:scope.standard_code,level:scope.competency_role+' / '+scope.competency_level,
+            full_name:scope.experts.full_name,criteria:scope.standard_code,level:({AUDITOR:'CG đánh giá',LEAD_AUDITOR:'Trưởng đoàn',TECHNICAL_EXPERT:'CG kỹ thuật'} as Record<string,string>)[scope.competency_role]+' / '+(({TRAINEE:'Tập sự',UNDER_SUPERVISION:'Có giám sát',QUALIFIED:'Đủ năng lực',SENIOR:'Cấp cao',EXPERT:'Chuyên gia'} as Record<string,string>)[scope.competency_level]??scope.competency_level),
             technical_cluster:'',iaf_code:scope.iaf_code,economic_sector:scope.scope_description ?? '',
             nace_code:scope.nace_revision==='NACE_REV_2' ? scope.nace_code ?? '' : '',
             nace_revision:scope.nace_revision ?? '',critical_iaf_code:'',approved_date:scope.approved_at?.toISOString().slice(0,10) ?? '',
