@@ -9,7 +9,7 @@ import {mkdtempSync,mkdirSync,readFileSync,rmSync} from 'fs';
 import {join} from 'path';
 import {resolveDocumentStoragePath} from '../common/storage-config';
 import {verifyStoredFileIntegrity} from '../common/upload-security';
-import {CreateF06DraftDto,RecordF07Dto} from './dto/p08-governance.dto';
+import {CreateF06DraftDto,RecordF07Dto,F07EffectivenessDto} from './dto/p08-governance.dto';
 import {f10ReviewStatus,recordF10Review,isF10Approver,f10Enforced} from './p08-f10-review';
 
 export const F07_CRITERIA=[
@@ -163,6 +163,41 @@ export class P08GovernanceService {
             return {record_id:recordId,decision_recorded:true};
         },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
     }
+    async verifyF07Effectiveness(expertId:string,recordId:string,dto:F07EffectivenessDto,actor:string) {
+        await this.requireQmr(actor);
+        await this.subject(expertId,actor);
+        const date=this.date(dto.verification_date);
+        if(date>this.date(new Date().toISOString().slice(0,10)))throw new BadRequestException('Ngày xác minh không được ở tương lai');
+        return this.prisma.$transaction(async tx=>{
+            await tx.$queryRaw`SELECT id FROM dbo.p08_personnel_records WITH (UPDLOCK,HOLDLOCK) WHERE id = ${recordId}`;
+            const record=await tx.p08_personnel_records.findFirst({where:{id:recordId,expert_id:expertId,form_code:'F.07-P.08'}});
+            if(!record)throw new NotFoundException('Không tìm thấy F.07');
+            if(record.created_by.toLowerCase()===actor.toLowerCase())throw new ForbiddenException('Người ghi nhận F.07 không tự xác minh hiệu lực');
+            const payload=this.binding(record.payload_json),hash=this.digest(record.payload_json);
+            const ratings=payload.ratings as {criterion:number;score:number;required_action:string}[]|undefined;
+            if(!Array.isArray(ratings)||!payload.management_action_required||date<record.reference_date)throw new ConflictException('F.07 không có biện pháp cần xác minh hoặc ngày không hợp lệ');
+            const low=ratings.filter(r=>r.score<=2).map(r=>r.criterion).sort((a,b)=>a-b);
+            const follow=await tx.workflow_approvals.findFirst({where:{entity_type:'P08_F07_FOLLOW_UP',entity_id:recordId},orderBy:{step_no:'desc'}});
+            if(follow?.status!=='approved'||this.binding(follow.comment).payload_sha256!==hash||!follow.approved_at||
+                date<this.date(follow.approved_at.toISOString().slice(0,10)))throw new ConflictException('Cần chỉ đạo QMR hợp lệ trước khi xác minh hiệu lực');
+            const results=dto.results;
+            if(!Array.isArray(results)||!low.length||results.length!==low.length||
+                JSON.stringify(results.map(r=>r.criterion).sort((a,b)=>a-b))!==JSON.stringify(low)||
+                results.some(r=>!['EFFECTIVE','INEFFECTIVE'].includes(r.result)))throw new BadRequestException('Xác minh đúng và đủ từng tiêu chí điểm 1–2');
+            const checked=results.map(r=>({criterion:r.criterion,result:r.result,evidence_reference:this.dtoText(r.evidence_reference,5),verification_note:this.dtoText(r.verification_note,20)}));
+            const prior=await tx.workflow_approvals.findFirst({where:{entity_type:'P08_F07_EFFECTIVENESS',entity_id:recordId},orderBy:{step_no:'desc'}});
+            const previous=this.binding(prior?.comment);
+            if(prior?.status==='approved'&&previous.payload_sha256===hash&&previous.closed===true)throw new ConflictException('Biện pháp đã được xác minh có hiệu lực');
+            if(typeof previous.verification_date==='string'&&dto.verification_date<previous.verification_date)throw new BadRequestException('Không ghi nhận lần xác minh trước lần gần nhất');
+            const closed=checked.every(r=>r.result==='EFFECTIVE');
+            const proof=await tx.workflow_approvals.create({data:{entity_type:'P08_F07_EFFECTIVENESS',entity_id:recordId,step_no:(prior?.step_no??0)+1,
+                approver_id:actor,status:'approved',approved_at:new Date(),comment:JSON.stringify({payload_sha256:hash,follow_up_id:follow.id,
+                    verification_date:dto.verification_date,results:checked,closed})}});
+            await tx.audit_logs.create({data:{user_id:actor,action:'P08_F07_VERIFY_EFFECTIVENESS',entity_type:'expert_personnel',entity_id:expertId,
+                outcome:'SUCCESS',details_json:JSON.stringify({record_id:recordId,approval_id:proof.id,closed})}});
+            return {record_id:recordId,effectiveness_closed:closed,verification_id:proof.id};
+        },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    }
     async acknowledgeOwnF06(recordId:string,note:string,actor:string) {
         if(!actor) throw new ForbiddenException('Thiếu tài khoản');
         const reason=this.dtoText(note,20);
@@ -191,11 +226,14 @@ export class P08GovernanceService {
     }
     private async decorate<T extends {id:string;form_code:string;payload_json:string}>(records:T[]) {
         const proofs=records.length?await this.prisma.workflow_approvals.findMany({where:{entity_id:{in:records.map(r=>r.id)},
-            entity_type:{in:['P08_F06_QMR','P08_F06_ACK','P08_F07_FOLLOW_UP']}},orderBy:{step_no:'desc'}}):[];
+            entity_type:{in:['P08_F06_QMR','P08_F06_ACK','P08_F07_FOLLOW_UP','P08_F07_EFFECTIVENESS']}},orderBy:{step_no:'desc'}}):[];
         return records.map(({payload_json,...record})=>{
             const has=(type:string)=>{const p=proofs.find(x=>x.entity_id===record.id&&x.entity_type===type);
                 return p?.status==='approved'&&this.binding(p.comment).payload_sha256===this.digest(payload_json);};
-            return {...record,payload:JSON.parse(payload_json),qmr_approved:has('P08_F06_QMR'),acknowledged:has('P08_F06_ACK'),follow_up_confirmed:has('P08_F07_FOLLOW_UP')};
+            const effectiveness=proofs.find(x=>x.entity_id===record.id&&x.entity_type==='P08_F07_EFFECTIVENESS');
+            const verified=has('P08_F07_EFFECTIVENESS')?this.binding(effectiveness?.comment):null;
+            return {...record,payload:JSON.parse(payload_json),qmr_approved:has('P08_F06_QMR'),acknowledged:has('P08_F06_ACK'),follow_up_confirmed:has('P08_F07_FOLLOW_UP'),
+                effectiveness_closed:verified?.closed===true,effectiveness_verification:verified};
         });
     }
     async exportRecord(expertId:string,recordId:string,format:string,actor:string) {

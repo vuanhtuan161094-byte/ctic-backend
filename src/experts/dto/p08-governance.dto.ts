@@ -1,5 +1,5 @@
 import {Type} from 'class-transformer';
-import {ArrayMinSize,ArrayMaxSize,IsArray,IsDateString,IsInt,IsString,Length,Max,Min,ValidateNested} from 'class-validator';
+import {ArrayMinSize,ArrayMaxSize,IsArray,IsDateString,IsInt,IsIn,IsString,Length,Max,Min,ValidateNested} from 'class-validator';
 export class CreateF06DraftDto {
     @IsDateString() assignment_date!:string;
     @IsString() @Length(1,100) job_title!:string;
@@ -24,3 +24,15 @@ export class RecordF07Dto {
 }
 
 export class P08DecisionNoteDto { @IsString() @Length(20,4000) note!:string; }
+
+export class F07EffectivenessResultDto {
+    @IsInt() @Min(1) @Max(10) criterion!:number;
+    @IsIn(['EFFECTIVE','INEFFECTIVE']) result!:'EFFECTIVE'|'INEFFECTIVE';
+    @IsString() @Length(5,1000) evidence_reference!:string;
+    @IsString() @Length(20,4000) verification_note!:string;
+}
+export class F07EffectivenessDto {
+    @IsDateString() verification_date!:string;
+    @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10) @ValidateNested({each:true}) @Type(()=>F07EffectivenessResultDto)
+    results!:F07EffectivenessResultDto[];
+}

@@ -1,6 +1,8 @@
 import {BadRequestException,ConflictException,ForbiddenException,NotFoundException} from '@nestjs/common';
 import {Prisma} from '@prisma/client';
 import {createHash} from 'crypto';
+import {resolveDocumentStoragePath} from '../common/storage-config';
+import {verifyStoredFileIntegrity} from '../common/upload-security';
 const covered=['QMS','EMS','OHSMS'];
 export const f10Enforced=()=>process.env.CMP_P08_ENFORCE_F10==='1';
 export function f10Covered(system:string){return covered.includes(system);}
@@ -16,14 +18,31 @@ export async function f10Snapshot(tx:Prisma.TransactionClient,id:string){
     const today=new Date(new Date().toISOString().slice(0,10));
     const evidence=await tx.expert_competency_evidences.findMany({where:{competency_id:id,status:'ACTIVE',OR:[{valid_until:null},{valid_until:{gte:today}}]},orderBy:{id:'asc'}});
     const files=evidence.length?await tx.documentFile.findMany({where:{entity_type:'expert_competency_evidence',entity_id:{in:evidence.map(e=>e.id)},is_current:true},
-        select:{id:true,entity_id:true,sha256:true,version_no:true},orderBy:{id:'asc'}}):[];
-    return {scope,evidence,hash:createHash('sha256').update(JSON.stringify({scope,evidence,files})).digest('hex')};
+        select:{id:true,entity_id:true,sha256:true,version_no:true,stored_name:true,file_size:true},orderBy:{id:'asc'}}):[];
+    let integrity=true;
+    for(const file of files){
+        try{if(!file.sha256||! /^[a-f0-9]{64}$/i.test(file.sha256))throw Error('missing hash');
+            verifyStoredFileIntegrity(resolveDocumentStoragePath(file.stored_name),file.file_size,file.sha256);}
+        catch{integrity=false;}
+    }
+    const todaySource=await tx.controlled_template_versions.findFirst({where:{series:{template_code:'F.01-P.08',status:'ACTIVE'},status:'EFFECTIVE',effective_date:{lte:today}},orderBy:{revision_no:'desc'},include:{source_file:true}});
+    const attestation=todaySource?await tx.workflow_approvals.findFirst({where:{entity_type:'P08_F01_QMR',entity_id:todaySource.id},orderBy:{step_no:'desc'}}):null;
+    let sourceProof:{sha256?:string}={};try{sourceProof=JSON.parse(attestation?.comment??'{}')??{};}catch{}
+    const sourceFile=todaySource?.source_file;
+    let sourceValid=Boolean(sourceFile?.sha256&&attestation?.status==='approved'&&sourceProof.sha256===sourceFile.sha256);
+    if(sourceValid&&sourceFile){try{verifyStoredFileIntegrity(resolveDocumentStoragePath(sourceFile.stored_name),sourceFile.file_size,sourceFile.sha256!);}catch{sourceValid=false;}}
+    const latestSubmit=await tx.expert_competency_actions.findFirst({where:{competency_id:id,action_type:'SUBMIT'},orderBy:[{created_at:'desc'},{id:'desc'}],select:{id:true}});
+    // Bind substantive scope fields and latest submission, not the mutable approval result/timestamps.
+    const {approval_status,approved_by,approved_at,suspended_at,suspension_reason,updated_at,...subject}=scope;
+    void [approval_status,approved_by,approved_at,suspended_at,suspension_reason,updated_at];
+    return {scope,evidence,integrity,sourceValid,hash:createHash('sha256').update(JSON.stringify({subject,evidence,files,latestSubmit,
+        criteria:{id:todaySource?.id,sha256:sourceFile?.sha256,attestation:attestation?.id}})).digest('hex')};
 }
 export async function f10ReviewStatus(tx:Prisma.TransactionClient,id:string){
     const snapshot=await f10Snapshot(tx,id);
     const proof=await tx.workflow_approvals.findFirst({where:{entity_type:'P08_F10_REVIEW',entity_id:id},orderBy:{step_no:'desc'}});
-    let binding:{snapshot_sha256?:string;note?:string}={};try{binding=JSON.parse(proof?.comment??'{}');}catch{}
-    return {reviewed:proof?.status==='approved'&&binding.snapshot_sha256===snapshot.hash,reviewer:proof?.approver_id??null,snapshot};
+    let binding:{snapshot_sha256?:string;note?:string}={};try{binding=JSON.parse(proof?.comment??'{}')??{};}catch{}
+    return {reviewed:snapshot.integrity&&snapshot.sourceValid&&proof?.status==='approved'&&binding.snapshot_sha256===snapshot.hash,reviewer:proof?.approver_id??null,snapshot};
 }
 export async function assertF10Approval(tx:Prisma.TransactionClient,id:string,actor:string,system:string){
     if(!f10Enforced()||!f10Covered(system))return;
@@ -40,6 +59,7 @@ export async function recordF10Review(tx:Prisma.TransactionClient,expertId:strin
     if(scope.experts.user_id?.toLowerCase()===actor.toLowerCase())throw new ForbiddenException('Không được tự thẩm xét năng lực');
     if(!f10Covered(scope.management_system)||scope.approval_status!=='PENDING_APPROVAL'||scope.experts.status!=='active'||scope.experts.profile_status!=='APPROVED')
         throw new ConflictException('Chỉ thẩm xét F.10.02 cho phạm vi QMS/EMS/OH&SMS đang chờ phê duyệt và nhân sự hợp lệ');
+    if(!state.snapshot.integrity||!state.snapshot.sourceValid)throw new ConflictException('Nguồn F.01 hoặc tệp bằng chứng F.10 không còn toàn vẹn');
     if(!evidence.length)throw new ConflictException('Cần bằng chứng năng lực còn hiệu lực, không chỉ tóm tắt');
     if(state.reviewed)throw new ConflictException('Phiên bản bằng chứng này đã được thẩm xét');
     const prior=await tx.workflow_approvals.findFirst({where:{entity_type:'P08_F10_REVIEW',entity_id:id},orderBy:{step_no:'desc'}});

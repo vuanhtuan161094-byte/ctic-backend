@@ -7,7 +7,7 @@ import {Permissions} from '../auth/permissions.decorator';
 import {getActorUserId} from '../security/security-request';
 import type {SecurityRequest} from '../security/security-request';
 import {P08GovernanceService} from './p08-governance.service';
-import {CreateF06DraftDto,RecordF07Dto,P08DecisionNoteDto} from './dto/p08-governance.dto';
+import {CreateF06DraftDto,RecordF07Dto,P08DecisionNoteDto,F07EffectivenessDto} from './dto/p08-governance.dto';
 
 @Controller('p08/personnel')
 @UseGuards(JwtAuthGuard,RolesGuard,PermissionsGuard)
@@ -23,6 +23,9 @@ export class P08GovernanceController {
     }
     @Post(':id/records/:recordId/f07-follow-up') followUp(@Param('id',ParseUUIDPipe) id:string,@Param('recordId',ParseUUIDPipe) recordId:string,@Body() dto:P08DecisionNoteDto,@Req() req:SecurityRequest){
         return this.service.recordDecision(id,recordId,'F07_FOLLOW_UP',dto.note,getActorUserId(req)??'');
+    }
+    @Post(':id/records/:recordId/f07-effectiveness') effectiveness(@Param('id',ParseUUIDPipe) id:string,@Param('recordId',ParseUUIDPipe) recordId:string,@Body() dto:F07EffectivenessDto,@Req() req:SecurityRequest){
+        return this.service.verifyF07Effectiveness(id,recordId,dto,getActorUserId(req)??'');
     }
     @Get(':id/records/:recordId/export') async export(@Param('id',ParseUUIDPipe) id:string,@Param('recordId',ParseUUIDPipe) recordId:string,@Query('format') format:string,@Req() req:SecurityRequest){
         const {bytes,code}=await this.service.exportRecord(id,recordId,format,getActorUserId(req)??'');
