@@ -55,8 +55,24 @@ export class P08PlanFormsService {
             training_records:{where:{status:'COMPLETED'},orderBy:[{start_date:'desc'},{id:'asc'}],take:501},
             work_experiences:{orderBy:[{start_date:'desc'},{id:'asc'}],take:501},
             competencies:{where:{approval_status:'APPROVED',approved_at:{not:null}},orderBy:[{approved_at:'desc'},{id:'asc'}],take:501},
-            audit_team_members:{where:{actual_start_date:{not:null},actual_mandays:{not:null}},orderBy:[{actual_start_date:'desc'},{id:'asc'}],take:501,
-                include:{audit_team_appointments:{include:{audit_plans:{include:{certification_projects:{include:{certification_applications:{include:{customers:true}}}}}}}}}
+            audit_team_members:{
+                where:{actual_start_date:{not:null},actual_mandays:{not:null}},
+                orderBy:[{actual_start_date:'desc'},{id:'asc'}],take:501,
+                include:{
+                    audit_team_appointments:{
+                        include:{
+                            audit_plans:{
+                                include:{
+                                    certification_projects:{
+                                        include:{certification_applications:{include:{customers:true}}}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+
         }});
         if(!expert)throw new NotFoundException('Không tìm thấy nhân sự');
         if(expert.competencies.some(c=>c.management_system==='GHG'))throw new ConflictException('Nhân sự có năng lực GHG; cần mẫu F.08.02 riêng, không dùng F.08 thường thay thế');
