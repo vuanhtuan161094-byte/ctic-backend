@@ -2,6 +2,11 @@ import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotF
 import {PrismaService} from '../prisma/prisma.service';
 import {Prisma} from '@prisma/client';
 import {createHash} from 'crypto';
+import {getStorageConfig} from '../common/storage-config';
+import {renderP09ControlledForm} from '../common/p09-controlled-form';
+import {convertDocxToPdf} from '../common/document-conversion';
+import {mkdtempSync,mkdirSync,readFileSync,rmSync} from 'fs';
+import {join} from 'path';
 import {resolveDocumentStoragePath} from '../common/storage-config';
 import {verifyStoredFileIntegrity} from '../common/upload-security';
 import {CreateF06DraftDto,RecordF07Dto} from './dto/p08-governance.dto';
@@ -191,6 +196,37 @@ export class P08GovernanceService {
                 return p?.status==='approved'&&this.binding(p.comment).payload_sha256===this.digest(payload_json);};
             return {...record,payload:JSON.parse(payload_json),qmr_approved:has('P08_F06_QMR'),acknowledged:has('P08_F06_ACK'),follow_up_confirmed:has('P08_F07_FOLLOW_UP')};
         });
+    }
+    async exportRecord(expertId:string,recordId:string,format:string,actor:string) {
+        if(!actor||!['docx','pdf'].includes(format)) throw new BadRequestException('Thiếu tài khoản hoặc định dạng xuất không hợp lệ');
+        const expert=await this.subject(expertId);
+        const record=await this.prisma.p08_personnel_records.findFirst({where:{id:recordId,expert_id:expertId}});
+        if(!record||!['F.06-P.08','F.07-P.08'].includes(record.form_code)) throw new NotFoundException('Không tìm thấy biểu mẫu P.08');
+        const p=this.binding(record.payload_json);
+        const fields:Record<string,unknown>={...p,full_name:expert.full_name,draft_label:'BẢN TRÍCH XUẤT CHƯA KÝ / UNSIGNED COPY'};
+        const date=record.reference_date.toISOString().slice(0,10);
+        if(record.form_code==='F.06-P.08') fields.assignment_date=date;
+        else {
+            fields.assessment_date=date;
+            const ratings=p.ratings as {criterion:number;score:number;required_action:string}[]|undefined;
+            if(!Array.isArray(ratings)||ratings.length!==10||new Set(ratings.map(r=>r.criterion)).size!==10||
+                ratings.some(r=>!Number.isInteger(r.criterion)||r.criterion<1||r.criterion>10||!Number.isInteger(r.score)||r.score<1||r.score>5)) throw new ConflictException('Bản ghi điểm F.07 không hợp lệ');
+            fields.required_actions=ratings.filter(r=>r.required_action).map(r=>r.criterion+'. '+r.required_action).join('\n');
+            for(const r of ratings) for(let score=1;score<=5;score++) fields['f07_'+r.criterion+'_'+score]=score===r.score?'X':'';
+        }
+        const root=getStorageConfig().tempDirectory;
+        mkdirSync(root,{recursive:true});const dir=mkdtempSync(join(root,'p08-record-'));
+        try {
+            const docx=join(dir,'draft.docx'),pdf=join(dir,'draft.pdf');
+            const code=record.form_code as 'F.06-P.08'|'F.07-P.08';
+            const source=await renderP09ControlledForm(this.prisma,code,docx,fields,[]);
+            if(format==='pdf') await convertDocxToPdf(docx,pdf);
+            const bytes=readFileSync(format==='pdf'?pdf:docx);
+            await this.prisma.audit_logs.create({data:{user_id:actor,action:'EXPORT_P08_PERSONNEL_RECORD',entity_type:'expert_personnel',entity_id:expertId,
+                outcome:'SUCCESS',details_json:JSON.stringify({record_id:recordId,form_code:code,unsigned:true,format,source_template_id:source.template_id,
+                    source_sha256:source.sha256,output_sha256:createHash('sha256').update(bytes).digest('hex')})}});
+            return {bytes,code};
+        }finally{rmSync(dir,{recursive:true,force:true});}
     }
     async f10Evidence(expertId:string,scopeId:string) {
         await this.subject(expertId);

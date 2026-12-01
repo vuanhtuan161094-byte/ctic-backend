@@ -1,4 +1,4 @@
-import {Body,Controller,Get,Param,ParseUUIDPipe,Post,Req,UseGuards} from '@nestjs/common';
+import {Body,Controller,Get,Param,ParseUUIDPipe,Post,Query,Req,StreamableFile,UseGuards} from '@nestjs/common';
 import {JwtAuthGuard} from '../auth/jwt-auth/jwt-auth.guard';
 import {RolesGuard} from '../auth/roles.guard';
 import {PermissionsGuard} from '../auth/permissions.guard';
@@ -23,6 +23,11 @@ export class P08GovernanceController {
     }
     @Post(':id/records/:recordId/f07-follow-up') followUp(@Param('id',ParseUUIDPipe) id:string,@Param('recordId',ParseUUIDPipe) recordId:string,@Body() dto:P08DecisionNoteDto,@Req() req:SecurityRequest){
         return this.service.recordDecision(id,recordId,'F07_FOLLOW_UP',dto.note,getActorUserId(req)??'');
+    }
+    @Get(':id/records/:recordId/export') async export(@Param('id',ParseUUIDPipe) id:string,@Param('recordId',ParseUUIDPipe) recordId:string,@Query('format') format:string,@Req() req:SecurityRequest){
+        const {bytes,code}=await this.service.exportRecord(id,recordId,format,getActorUserId(req)??'');
+        return new StreamableFile(bytes,{type:format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            disposition:'attachment; filename="'+code+'-CHUA-KY.'+format+'"',length:bytes.length});
     }
     @Get(':id/records') list(@Param('id',ParseUUIDPipe) id:string){return this.service.list(id);}
     @Post(':id/f06-draft') f06(@Param('id',ParseUUIDPipe) id:string,@Body() dto:CreateF06DraftDto,@Req() req:SecurityRequest){
