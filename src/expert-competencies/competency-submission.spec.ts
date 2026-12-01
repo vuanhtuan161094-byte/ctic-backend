@@ -150,6 +150,25 @@ describe('competency submission authority', () => {
     await h.service.addOwnEvidence('c1', { evidence_type: 'OTHER', title: 'Reference' }, 'owner');
     expect(h.actions[0]).toMatchObject({ action_type: 'EVIDENCE_ADDED', actor_id: 'owner' });
   });
+  it.each(['owner', 'subject-admin'])('subject %s cannot reactivate or renew own competency', async (subject) => {
+    const h = harness('SUSPENDED');
+    h.prisma.experts.findUnique.mockResolvedValue({id:'e1', user_id:subject, status:'active'});
+    await expect(h.service.reactivate('c1', {decision_basis:'Resolved'}, subject)).rejects.toBeInstanceOf(ForbiddenException);
+    h.set({approval_status:'APPROVED'});
+    await expect(h.service.renew('c1', {effective_date:'2026-01-01',expiry_date:'2099-01-01',decision_basis:'Review'}, subject)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(h.prisma.expert_competencies.update).not.toHaveBeenCalled();
+    expect(h.actions).toEqual([]);
+  });
+  it('uses status and version preconditions on competency lifecycle mutations', async () => {
+    const h = harness('APPROVED');
+    const stamp=h.row().updated_at;
+    await h.service.suspend('c1',{reason:'Investigate'},'admin');
+    expect(h.prisma.expert_competencies.update).toHaveBeenLastCalledWith(expect.objectContaining({where:{id:'c1',approval_status:'APPROVED',updated_at:stamp}}));
+    await h.service.reactivate('c1',{decision_basis:'Resolved'},'admin');
+    expect(h.prisma.expert_competencies.update).toHaveBeenLastCalledWith(expect.objectContaining({where:{id:'c1',approval_status:'SUSPENDED',updated_at:stamp}}));
+    await h.service.renew('c1',{effective_date:'2026-01-01',expiry_date:'2099-01-01',decision_basis:'Review'},'admin');
+    expect(h.prisma.expert_competencies.update).toHaveBeenLastCalledWith(expect.objectContaining({where:{id:'c1',approval_status:'APPROVED',updated_at:stamp}}));
+  });
   it('retains suspend/reactivate/renew lifecycle with review prerequisites', async () => {
     const h = harness('APPROVED');
     await h.service.suspend('c1', { reason: 'Investigate' }, 'admin');

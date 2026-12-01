@@ -838,6 +838,7 @@ export class ExpertCompetenciesService {
         dto: SuspendExpertCompetencyDto,
         userId: string,
     ) {
+        if (!userId) throw new ForbiddenException('Thiếu tài khoản thực hiện thao tác');
         const competency = await this.getCoreOrThrow(id);
 
         if (competency.approval_status !== 'APPROVED') {
@@ -848,7 +849,7 @@ export class ExpertCompetenciesService {
 
         return this.prisma.$transaction(async (tx) => {
             const updated = await tx.expert_competencies.update({
-                where: { id },
+                where: { id, approval_status: 'APPROVED', updated_at: competency.updated_at },
                 data: {
                     approval_status: 'SUSPENDED',
                     suspended_at: new Date(),
@@ -880,8 +881,12 @@ export class ExpertCompetenciesService {
         dto: ReactivateExpertCompetencyDto,
         userId: string,
     ) {
+        if (!userId) throw new ForbiddenException('Thiếu tài khoản thực hiện thao tác');
         const competency = await this.getCoreOrThrow(id);
-        await this.getExpertOrThrow(competency.expert_id);
+        const expert = await this.getExpertOrThrow(competency.expert_id);
+        if (expert.user_id === userId) {
+            throw new ForbiddenException('Không được phê duyệt năng lực của chính mình');
+        }
 
         if (competency.approval_status !== 'SUSPENDED') {
             throw new BadRequestException(
@@ -922,7 +927,7 @@ export class ExpertCompetenciesService {
 
         return this.prisma.$transaction(async (tx) => {
             const updated = await tx.expert_competencies.update({
-                where: { id },
+                where: { id, approval_status: 'SUSPENDED', updated_at: competency.updated_at },
                 data: {
                     approval_status: 'APPROVED',
                     approved_by: userId,
@@ -962,8 +967,12 @@ export class ExpertCompetenciesService {
         dto: RenewExpertCompetencyDto,
         userId: string,
     ) {
+        if (!userId) throw new ForbiddenException('Thiếu tài khoản thực hiện thao tác');
         const competency = await this.getCoreOrThrow(id);
-        await this.getExpertOrThrow(competency.expert_id);
+        const expert = await this.getExpertOrThrow(competency.expert_id);
+        if (expert.user_id === userId) {
+            throw new ForbiddenException('Không được phê duyệt năng lực của chính mình');
+        }
 
         if (competency.approval_status !== 'APPROVED') {
             throw new BadRequestException(
@@ -1010,7 +1019,7 @@ export class ExpertCompetenciesService {
 
         return this.prisma.$transaction(async (tx) => {
             const updated = await tx.expert_competencies.update({
-                where: { id },
+                where: { id, approval_status: 'APPROVED', updated_at: competency.updated_at },
                 data: {
                     effective_date: effectiveDate,
                     expiry_date: expiryDate,
