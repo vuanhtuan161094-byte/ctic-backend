@@ -25,6 +25,18 @@ export class P08PlanFormsController{
         const data=await this.service.profileUpdate(expertId);
         return this.file(await this.service.export(data.form_code,format,getActorUserId(req)??'',data.fields,data.rows,{expertId}),data.form_code,format);
     }
+    @Get('f08-ghg/:expertId/export') async exportGhgProfile(@Param('expertId',ParseUUIDPipe) expertId:string,@Query('format') format:string,@Req() req:SecurityRequest){
+        const data=await this.service.ghgProfile(expertId);
+        return this.file(await this.service.export(data.form_code,format,getActorUserId(req)??'',data.fields,data.rows,{expertId}),data.form_code,format);
+    }
+    @Get('f10/:expertId/:scopeId/export') async exportApproval(@Param('expertId',ParseUUIDPipe) expertId:string,@Param('scopeId',ParseUUIDPipe) scopeId:string,@Query('format') format:string,@Req() req:SecurityRequest){
+        const data=await this.service.approvalDraft(expertId,scopeId,'qms');
+        return this.file(await this.service.export(data.form_code,format,getActorUserId(req)??'',data.fields,data.rows,{expertId,scopeId}),data.form_code,format);
+    }
+    @Get('f10-ghg/:expertId/export') async exportGhgApproval(@Param('expertId',ParseUUIDPipe) expertId:string,@Query('format') format:string,@Req() req:SecurityRequest){
+        const data=await this.service.approvalDraft(expertId,undefined,'ghg');
+        return this.file(await this.service.export(data.form_code,format,getActorUserId(req)??'',data.fields,data.rows,{expertId}),data.form_code,format);
+    }
     @Get('f09/:expertId/:monitoringId/export') async exportWitness(@Param('expertId',ParseUUIDPipe) expertId:string,@Param('monitoringId',ParseUUIDPipe) monitoringId:string,@Query('format') format:string,@Req() req:SecurityRequest){
         const data=await this.service.witness(expertId,monitoringId);
         return this.file(await this.service.export(data.form_code,format,getActorUserId(req)??'',data.fields,data.rows,{expertId,monitoringId}),data.form_code,format);

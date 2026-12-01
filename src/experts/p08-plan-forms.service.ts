@@ -6,7 +6,7 @@ import {convertDocxToPdf} from '../common/document-conversion';
 import {createHash} from 'crypto';
 import {mkdtempSync,mkdirSync,readFileSync,rmSync} from 'fs';
 import {join} from 'path';
-type Code='F.03-P.08'|'F.05-P.08'|'F.12-P.08'|'F.08-P.08'|'F.09-P.08';
+type Code='F.03-P.08'|'F.05-P.08'|'F.12-P.08'|'F.08-P.08'|'F.09-P.08'|'F.08.02-P.08'|'F.10.02-P.08'|'F.10.03-P.08';
 const day=(d:Date|null|undefined)=>d?.toISOString().slice(0,10)??'';
 const methods:Record<string,string>={WITNESS:'Đánh giá chứng kiến',AUDIT_REPORT_REVIEW:'Xem xét báo cáo đánh giá',
     CUSTOMER_FEEDBACK:'Phản hồi khách hàng',MARKET_FEEDBACK:'Phản hồi thị trường',INTERVIEW:'Phỏng vấn',THEORY_TEST:'Kiểm tra lý thuyết',SITUATION_TEST:'Xử lý tình huống'};
@@ -91,6 +91,53 @@ export class P08PlanFormsService {
         return {form_code:'F.08-P.08' as const,unsigned:true,rows,fields:{draft_label:'BẢN TRÍCH XUẤT CHƯA KÝ — cần bổ sung dữ liệu chưa lưu / UNSIGNED COPY',
             full_name:expert.full_name,birth_date:day(expert.date_of_birth),identity_no:'',job_title:expert.job_title??'',department:'',
             phone:expert.phone??'',email:expert.email??'',education_summary:expert.education_summary??'',expert_code:expert.employee_code??''}};
+    }
+    async ghgProfile(expertId:string){
+        const expert=await this.prisma.experts.findUnique({where:{id:expertId},include:{
+            training_records:{where:{status:'COMPLETED',management_system:'GHG'},orderBy:{start_date:'desc'},take:501},
+            work_experiences:{orderBy:{start_date:'desc'},take:501},
+        }});
+        if(!expert)throw new NotFoundException('Không tìm thấy nhân sự');
+        return {form_code:'F.08.02-P.08' as const,unsigned:true,
+            fields:{draft_label:'DỰ THẢO GHG CHƯA KÝ — CHƯA XÁC NHẬN NĂNG LỰC THẨM TRA',
+                full_name:expert.full_name,birth_date:day(expert.date_of_birth),identity_no:'',job_title:expert.job_title??'',department:'',
+                phone:expert.phone??'',email:expert.email??'',expert_code:''},
+            rows:{
+                f08_education:expert.education_level?[{school:'',study_field:'',study_period:'',degree:expert.education_level}]:[],
+                f08_training:expert.training_records.map(r=>({training_time:[day(r.start_date),day(r.end_date)].filter(Boolean).join(' – '),topic:r.title,provider:r.provider??'',certificate_no:r.certificate_number??''})),
+                f08_work:expert.work_experiences.map(r=>({work_period:[day(r.start_date),day(r.end_date)].filter(Boolean).join(' – '),organization:r.organization,position:r.position})),
+                f08_approvals:[],f08_audits:[],
+            }};
+    }
+    async approvalDraft(expertId:string,scopeId:string|undefined,variant:'qms'|'ghg'){
+        const expert=await this.prisma.experts.findUnique({where:{id:expertId}});
+        if(!expert)throw new NotFoundException('Không tìm thấy nhân sự');
+        const identity={full_name:expert.full_name,birth_date:day(expert.date_of_birth),identity_no:'',
+            job_title:expert.job_title??'',department:'',phone:expert.phone??'',email:expert.email??'',approval_times:''};
+        if(variant==='ghg'){
+            if(scopeId)throw new BadRequestException('Không dùng phạm vi IAF/NACE cho F.10.03');
+            return {form_code:'F.10.03-P.08' as const,unsigned:true,fields:{...identity,expert_code:'',
+                draft_label:'DỰ THẢO GHG CHƯA KÝ — CHƯA CÓ QUYẾT ĐỊNH PHÊ DUYỆT',
+                evidence_index:'Chưa có hồ sơ năng lực GHG theo lĩnh vực trong CMP. Cần đối chiếu và bổ sung bằng chứng thẩm tra thực tế.',
+                general_1:'',approval_result:''},rows:{f10_technical:[],f10_practice:[],f10_other:[]}};
+        }
+        if(!scopeId)throw new BadRequestException('Chọn phạm vi năng lực cần lập F.10.02');
+        const scope=await this.prisma.expert_competencies.findFirst({where:{id:scopeId,expert_id:expertId},include:{
+            evidence_records:{where:{status:'ACTIVE',OR:[{valid_until:null},{valid_until:{gte:new Date(new Date().toISOString().slice(0,10))}}]},orderBy:{id:'asc'},take:501}
+        }});
+        if(!scope||!['QMS','EMS','OHSMS'].includes(scope.management_system))throw new ConflictException('Chỉ dùng F.10.02 cho phạm vi QMS/EMS/OH&SMS của nhân sự được chọn');
+        if(scope.evidence_records.length>500)throw new ConflictException('Quá nhiều bằng chứng; cần phân tách hồ sơ');
+        const evidence=scope.evidence_records;
+        // References are an index for human review, never inferred criterion satisfaction.
+        const index=evidence.map((r,i)=>(i+1)+'. '+r.evidence_type+' — '+r.title+(r.reference_no?' ['+r.reference_no+']':'')).join('\n');
+        const fields:Record<string,unknown>={...identity,expert_code:expert.employee_code??'',draft_label:'DỰ THẢO CHƯA KÝ — KHÔNG THAY QUYẾT ĐỊNH PHÊ DUYỆT',
+            evidence_index:['Phạm vi xem xét: '+scope.standard_code+' / '+scope.competency_role+' / IAF '+scope.iaf_code+(scope.nace_code?' / NACE '+scope.nace_code:''),
+                'Bằng chứng tham chiếu (chưa phân loại theo tiêu chí):',index||'Chưa có bằng chứng còn hiệu lực'].join('\n')};
+        for(let i=1;i<=7;i++)fields['general_'+i]='';
+        const rows={f10_technical:[],f10_practice:[],f10_witness:[],
+            f10_other:evidence.filter(r=>r.evidence_type==='INTERVIEW_TEST').map(r=>({assessment_date:day(r.evidence_date),assessment_content:r.title+(r.reference_no?' ['+r.reference_no+']':''),assessment_result:r.result??''})),
+            f10_result:[]};
+        return {form_code:'F.10.02-P.08' as const,unsigned:true,fields,rows};
     }
     async witness(expertId:string,monitoringId:string){
         const r=await this.prisma.expert_monitoring_records.findFirst({where:{id:monitoringId,expert_id:expertId},
