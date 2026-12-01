@@ -9,6 +9,7 @@ import {
     Post,
     Query,
     Req,
+    StreamableFile,
     UseGuards,
 } from '@nestjs/common';
 import {
@@ -93,6 +94,25 @@ export class ExpertsController {
     @ApiOperation({summary:'Lập F.04 chưa ký từ danh sách học viên được chọn'})
     prepareF04Draft(@Body() dto:PrepareF04DraftDto) {
         return this.expertsService.prepareF04Draft(dto.training_ids);
+    }
+
+    private personnelDraftFile(bytes:Buffer,code:string,format:string) {
+        return new StreamableFile(bytes,{type:format==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            disposition:'attachment; filename="'+code+'-DU-THAO.'+format+'"',length:bytes.length});
+    }
+
+    @Post('f04-export')
+    @Roles('ADMIN')
+    @Permissions('experts.manage')
+    async exportF04Draft(@Body() dto:PrepareF04DraftDto,@Query('format') format:string,@Req() request:AuthenticatedRequest) {
+        return this.personnelDraftFile(await this.expertsService.exportF04Draft(dto.training_ids,format,request.user.userId),'F.04-P.08',format);
+    }
+
+    @Get('f11-export')
+    @Roles('ADMIN','COORDINATOR')
+    @Permissions('experts.read')
+    async exportF11Draft(@Query('format') format:string,@Req() request:AuthenticatedRequest) {
+        return this.personnelDraftFile(await this.expertsService.exportF11Draft(format,request.user.userId),'F.11-P.08',format);
     }
 
     @Get('f11-register')

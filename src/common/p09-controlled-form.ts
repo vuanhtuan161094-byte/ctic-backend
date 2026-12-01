@@ -8,6 +8,12 @@ const engine = require('../reports/runtime/ooxml-template-engine.cjs') as {
     writeZipEntries: (entries: Array<{name: string; data: Buffer}>, output: string) => void;
 };
 const CONTRACTS = {
+    'F.04-P.08': { repeat: 'f04_rows', minimum: 8,
+        scalars: ['draft_label','topic','training_time','provider','trainer','prepared_date'],
+        columns: ['row_no','full_name','male_birth_year','female_birth_year','job_title','signature'] },
+    'F.11-P.08': { repeat: 'f11_rows', minimum: 6,
+        scalars: ['draft_label','prepared_date'],
+        columns: ['row_no','expert_code','full_name','criteria','level','technical_cluster','iaf_code','economic_sector','nace_code','critical_iaf_code','approved_date'] },
     'F.08-P.09': { repeat: 'f08_rows', minimum: 20,
         scalars: ['customer_code','organization_name','audit_location','auditor_name','audit_date'],
         columns: ['clause','content','finding'] },

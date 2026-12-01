@@ -6,6 +6,12 @@ import {
 } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service';
+import { renderP09ControlledForm } from '../common/p09-controlled-form';
+import { getStorageConfig } from '../common/storage-config';
+import { convertDocxToPdf } from '../common/document-conversion';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'fs';
+import { join } from 'path';
+import { createHash } from 'crypto';
 
 import { CompleteExpertMonitoringDto } from './dto/complete-expert-monitoring.dto';
 import { CreateExpertMonitoringDto } from './dto/create-expert-monitoring.dto';
@@ -435,6 +441,43 @@ export class ExpertsService {
             start_date:first.start_date.toISOString().slice(0,10),end_date:first.end_date?.toISOString().slice(0,10)??null,
             provider:first.provider??'',trainer:'',rows,
             note:'Danh sách dự thảo do người lập chọn. Chưa xác minh tham dự; cần bổ sung người đào tạo, thông tin còn thiếu và chữ ký thực tế.'};
+    }
+
+    // Draft exports never register a signed or effective personnel document.
+    private async exportPersonnelDraft(code:'F.04-P.08'|'F.11-P.08', format:string, actorId:string,
+        data:Record<string,unknown>, rows:Record<string,unknown>[]) {
+        if(!actorId?.trim()) throw new BadRequestException('Thiếu tài khoản lập biểu mẫu');
+        if(!['docx','pdf'].includes(format)) throw new BadRequestException('Chỉ chấp nhận Word hoặc PDF');
+        const root=getStorageConfig().tempDirectory;
+        mkdirSync(root,{recursive:true});
+        const directory=mkdtempSync(join(root,'p08-draft-'));
+        try {
+            const docx=join(directory,'draft.docx');
+            const pdf=join(directory,'draft.pdf');
+            const source=await renderP09ControlledForm(this.prisma,code,docx,{
+                ...data,draft_label:'BẢN DỰ THẢO CHƯA KÝ / UNSIGNED DRAFT',
+            },rows);
+            if(format==='pdf') await convertDocxToPdf(docx,pdf);
+            const bytes=readFileSync(format==='pdf'?pdf:docx);
+            await this.prisma.audit_logs.create({data:{
+                user_id:actorId,action:'EXPORT_P08_PERSONNEL_DRAFT',entity_type:'personnel_form',
+                outcome:'SUCCESS',details_json:JSON.stringify({form_code:code,format,unsigned:true,
+                    source_template_id:source.template_id,source_sha256:source.sha256,
+                    output_sha256:createHash('sha256').update(bytes).digest('hex'),row_count:rows.length}),
+            }});
+            return bytes;
+        } finally { rmSync(directory,{recursive:true,force:true}); }
+    }
+    async exportF04Draft(ids:string[],format:string,actorId:string) {
+        const draft=await this.prepareF04Draft(ids);
+        return this.exportPersonnelDraft('F.04-P.08',format,actorId,{
+            topic:draft.topic,training_time:[draft.start_date,draft.end_date].filter(Boolean).join(' - '),
+            provider:draft.provider,trainer:draft.trainer,prepared_date:this.startOfUtcDay().toISOString().slice(0,10),
+        },draft.rows.map(r=>({...r,signature:''})));
+    }
+    async exportF11Draft(format:string,actorId:string) {
+        const draft=await this.getF11Register();
+        return this.exportPersonnelDraft('F.11-P.08',format,actorId,{prepared_date:draft.as_of},draft.rows);
     }
 
     // F.11 is a read-only snapshot, not a newly approved personnel roster.
