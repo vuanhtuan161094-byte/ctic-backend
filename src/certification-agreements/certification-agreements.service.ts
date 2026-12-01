@@ -12,7 +12,8 @@ import { join } from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { Optional } from '@nestjs/common';
 import { DocumentFilesService } from '../document-files/document-files.service';
-import { getStorageConfig } from '../common/storage-config';
+import { getStorageConfig, resolveDocumentStoragePath } from '../common/storage-config';
+import { verifyStoredFileIntegrity } from '../common/upload-security';
 import { convertDocxToPdf } from '../common/document-conversion';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCertificationAgreementDto } from './dto/create-certification-agreement.dto';
@@ -205,6 +206,11 @@ export class CertificationAgreementsService {
             return agreement;
         });
     }
+    private verifyPhysicalEvidence(file: {stored_name:string;file_size:number;sha256:string|null}) {
+        if(!file.sha256 || !/^[a-f0-9]{64}$/i.test(file.sha256)) throw new ConflictException('Bản ký F.18 thiếu SHA-256 hợp lệ');
+        try { verifyStoredFileIntegrity(resolveDocumentStoragePath(file.stored_name),file.file_size,file.sha256); }
+        catch { throw new ConflictException('Bản ký F.18 không đạt kiểm tra toàn vẹn hoặc không còn trong kho hồ sơ'); }
+    }
     async evidenceStatus(id: string) {
         await this.findOne(id);
         const currentFile = await this.prisma.documentFile.findFirst({
@@ -223,7 +229,11 @@ export class CertificationAgreementsService {
         });
         let proof: { signed_file_id?: string; sha256?: string } = {};
         try { proof = JSON.parse(approved?.comment ?? '{}'); } catch { /* invalid legacy proof never passes */ }
-        const verified = Boolean(currentFile?.sha256 && approved &&
+        let integrityVerified=false;
+        if(currentFile) {
+            try { this.verifyPhysicalEvidence(currentFile); integrityVerified=true; } catch { /* fail closed */ }
+        }
+        const verified = Boolean(integrityVerified && currentFile?.sha256 && approved &&
             proof.signed_file_id === currentFile.id &&
             proof.sha256 === currentFile.sha256);
         return {
@@ -234,6 +244,7 @@ export class CertificationAgreementsService {
                 uploaded_at: currentFile.created_at,
             } : null,
             evidence_verified: verified,
+            signed_file_integrity: currentFile ? (integrityVerified ? 'verified' : 'failed') : 'missing',
             verified_by: verified ? approved?.approver_id : null,
             verified_at: verified ? approved?.approved_at : null,
             // The verifier attests an uploaded copy; a legal signature is never forged by CMP.
@@ -266,6 +277,7 @@ export class CertificationAgreementsService {
             if (!signedFile.uploaded_by || signedFile.uploaded_by.toLowerCase() === actor.toLowerCase()) {
                 throw new ForbiddenException('Không có người tải bản ký độc lập để xác minh');
             }
+            this.verifyPhysicalEvidence(signedFile);
             const prior = await tx.workflow_approvals.findFirst({
                 where: { entity_type: 'P09_F18_SIGNED_EVIDENCE', entity_id: id },
                 orderBy: { step_no: 'desc' },
@@ -390,8 +402,9 @@ export class CertificationAgreementsService {
             include: { certification_applications: true },
         });
         const application = project?.certification_applications;
-        if (!application?.representative_name || !agreement.customers.company_name) {
-            throw new ConflictException('Thiếu tên tổ chức hoặc người đại diện theo hồ sơ đăng ký');
+        if (!application?.representative_name?.trim() || !agreement.customers.company_name?.trim() ||
+            !application.representative_position?.trim() || !(application.headquarters_address ?? agreement.customers.address)?.trim()) {
+            throw new ConflictException('Thiếu tên tổ chức, người đại diện, chức vụ hoặc địa chỉ theo hồ sơ đăng ký');
         }
         const controlledSource = await this.prisma.controlled_template_versions.findFirst({
             where: {
@@ -408,7 +421,7 @@ export class CertificationAgreementsService {
             throw new ConflictException('Chưa có nguồn mẫu F.18 gốc đã được kiểm soát và có hiệu lực');
         }
         const docsDir = getStorageConfig().documentsDirectory;
-        const originalPath = join(docsDir, controlledSource.source_file.stored_name);
+        const originalPath = resolveDocumentStoragePath(controlledSource.source_file.stored_name);
         if (!existsSync(originalPath)) throw new NotFoundException('Tệp nguồn F.18 không có trong kho lưu trữ');
         const physicalSha256 = createHash('sha256').update(readFileSync(originalPath)).digest('hex');
         if (physicalSha256 !== controlledSource.source_file.sha256.toLowerCase() ||
@@ -423,7 +436,7 @@ export class CertificationAgreementsService {
         const builderPath = builderCandidates.find(existsSync);
         if (!builderPath) throw new NotFoundException('Thiếu bộ xuất thỏa thuận đa ngôn ngữ');
         const render = require(builderPath) as {
-            renderAgreementLanguage: (options: {
+            renderAgreementInline: (options: {
                 templatePath: string; outputPath: string; language: string;
                 data: Record<string, string>;
             }) => string;
@@ -433,7 +446,7 @@ export class CertificationAgreementsService {
         const docxPath = join(docsDir, filename + '.docx');
         const pdfPath = join(docsDir, filename + '.pdf');
         try {
-            render.renderAgreementLanguage({
+            render.renderAgreementInline({
                 templatePath: originalPath, outputPath: docxPath, language,
                 data: {
                     agreement_number: agreement.agreement_number,
@@ -455,7 +468,7 @@ export class CertificationAgreementsService {
                 mime_type: format === 'docx'
                     ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
                     : 'application/pdf',
-                note: `F.18 ${language} UNSIGNED. Source template ${controlledSource.id}, original SHA-256 ${controlledSource.source_file.sha256}. Original clauses retained.`,
+                note: `F.18 ${language} UNSIGNED. Source template ${controlledSource.id}, original SHA-256 ${controlledSource.source_file.sha256}. Inline original fields; original clauses and signatures retained.`,
                 uploaded_by: actorId,
             });
             await this.prisma.audit_logs.create({ data: {

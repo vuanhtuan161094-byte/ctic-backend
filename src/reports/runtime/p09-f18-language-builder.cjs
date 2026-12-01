@@ -41,4 +41,66 @@ function renderAgreementLanguage({templatePath, outputPath, language, data}) {
   writeZipEntries(entries, outputPath);
   return outputPath;
 }
-module.exports = { renderAgreementLanguage, LABELS };
+// Only the known, hash-pinned VN and VN-EN originals use this inline path.
+// Match front fields once before the first legal section; do not modify Party B,
+// the substantive clauses, signature tables, header/footer or relationships.
+function paragraphText(p) {
+  return Array.from(p.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:tab\s*\/>/g),
+    m => m[1] === undefined ? '\t' : m[1]
+      .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"')
+      .replace(/&apos;/g,"'").replace(/&amp;/g,'&')).join('');
+}
+function replaceParagraphText(p, value) {
+  const runs = /<w:r(?:\s[^>]*)?>[\s\S]*?<\/w:r>/g;
+  let found = false;
+  const result = p.replace(runs, run => {
+    if (found) return '';
+    found = true;
+    const props = run.match(/<w:rPr(?:\s[^>]*)?>[\s\S]*?<\/w:rPr>|<w:rPr\s*\/>/)?.[0] ?? '';
+    return '<w:r>'+props+'<w:t xml:space="preserve">'+escapeXml(value)+'</w:t></w:r>';
+  });
+  if (!found) throw Error('F18 field has no editable run');
+  return result;
+}
+function fillAgreementInlineXml(xml, language, data) {
+  if (!['vi','vi_en'].includes(language)) throw Error('F18 inline source is not approved for this language');
+  const keys=['agreement_number','company','representative','position','address','proposed_date'];
+  if (keys.some(k=>typeof data[k]!=='string'||!data[k].trim()||/[\u0000-\u001f\u007f]/.test(data[k]))) {
+    throw Error('Incomplete F18 signatory fields');
+  }
+  const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(data.proposed_date);
+  if (!date || !Number.isFinite(Date.parse(data.proposed_date)) ||
+      new Date(data.proposed_date).toISOString().slice(0,10)!==data.proposed_date) throw Error('Invalid F18 date');
+  const [,year,month,day]=date;
+  const rules=[
+    [/^Số(?:\/\s*No)?\s*:\s*01\/TTCN\/C00XX$/,t=>t.replace('01/TTCN/C00XX',()=>data.agreement_number)+' — '+(language==='vi'?'BẢN CHƯA KÝ':'BẢN CHƯA KÝ / UNSIGNED DRAFT')],
+    [/^Bên A(?:\/ Party A)?\s*:\s*$/,t=>t.trim()+' '+data.company],
+    [/^Người đại diện(?:\/\s*Representative)?\s*:\s*$/,t=>t.trim()+' '+data.representative],
+    [/^Chức vụ(?:\/\s*Position)?\s*:\s*$/,t=>t.trim()+' '+data.position],
+    [/^Địa chỉ(?:\/\s*Address)?\s*[:：]\s*$/,t=>t.trim()+' '+data.address],
+    [/^Hôm nay, ngày[\s\S]*,\s*hai bên/,t=>t.replace(/^Hôm nay, ngày[\s\S]*?(?=,\s*hai bên)/,'Hôm nay, ngày '+day+' tháng '+month+' năm '+year)],
+  ];
+  if(language==='vi_en') rules.push([/^Today,\s*[.…]+\s*,/,t=>t.replace(/^Today,\s*[.…]+\s*,/,'Today, '+day+'/'+month+'/'+year+',')]);
+  const counts=rules.map(()=>0);
+  let legalStarted=false;
+  const result=xml.replace(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g,p=>{
+    const value=paragraphText(p).trim();
+    if(/^I\.\s*Trách nhiệm/.test(value)) legalStarted=true;
+    if(legalStarted) return p;
+    const index=rules.findIndex(([pattern])=>pattern.test(value));
+    if(index<0) return p;
+    counts[index]++;
+    return replaceParagraphText(p,rules[index][1](value));
+  });
+  if(!legalStarted || counts.some(n=>n!==1)) throw Error('F18 original field layout mismatch');
+  return result;
+}
+function renderAgreementInline({templatePath,outputPath,language,data}) {
+  const entries=readZipEntries(templatePath);
+  const body=entries.find(e=>e.name==='word/document.xml');
+  if(!body) throw Error('Missing original legal document');
+  body.data=Buffer.from(fillAgreementInlineXml(body.data.toString('utf8'),language,data),'utf8');
+  writeZipEntries(entries,outputPath);
+  return outputPath;
+}
+module.exports = { renderAgreementLanguage, renderAgreementInline, fillAgreementInlineXml, LABELS };

@@ -1,14 +1,20 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { CertificationAgreementsService } from './certification-agreements.service';
+import { mkdtempSync,mkdirSync,rmSync,writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { calculateBufferSha256 } from '../common/file-integrity';
 
 const agreementId = '11111111-1111-4111-8111-111111111111';
 const actor = '22222222-2222-4222-8222-222222222222';
 const uploader = '33333333-3333-4333-8333-333333333333';
 const fileId = '44444444-4444-4444-8444-444444444444';
+const bytes=Buffer.from('%PDF-1.4\nF18 test evidence\n%%EOF');
 const doc = {
     id: fileId, entity_type: 'certification_agreement', entity_id: agreementId,
     document_type: 'signed_certification_agreement', file_kind: 'signed_scan',
-    is_current: true, sha256: 'a'.repeat(64), version_no: 2, uploaded_by: uploader,
+    is_current: true, sha256: calculateBufferSha256(bytes), version_no: 2, uploaded_by: uploader,
+    stored_name:'signed.pdf',file_size:bytes.length,
     created_at: new Date(),
 };
 describe('P.09 F.18 independent signed evidence attestation', () => {
@@ -20,7 +26,14 @@ describe('P.09 F.18 independent signed evidence attestation', () => {
         $queryRaw: jest.fn(), $transaction: jest.fn(),
     };
     const service = new CertificationAgreementsService(db as never);
+    let root:string;
+    let oldRoot:string|undefined;
     beforeEach(() => {
+        oldRoot=process.env.STORAGE_ROOT;
+        root=mkdtempSync(join(tmpdir(),'cmp-f18-'));
+        process.env.STORAGE_ROOT=root;
+        mkdirSync(join(root,'documents'));
+        writeFileSync(join(root,'documents','signed.pdf'),bytes);
         jest.clearAllMocks();
         db.$transaction.mockImplementation(async (fn) => fn(db));
         db.certification_agreements.findUnique.mockResolvedValue({
@@ -31,6 +44,10 @@ describe('P.09 F.18 independent signed evidence attestation', () => {
         db.workflow_approvals.findFirst.mockResolvedValue(null);
         db.workflow_approvals.create.mockResolvedValue({ id: 'approval-1' });
         db.audit_logs.create.mockResolvedValue({ id: 'audit-1' });
+    });
+    afterEach(()=>{
+        if(oldRoot===undefined) delete process.env.STORAGE_ROOT; else process.env.STORAGE_ROOT=oldRoot;
+        rmSync(root,{recursive:true,force:true});
     });
     const dto = { signed_file_id: fileId, verification_note: 'Đã đối chiếu bản có đủ hai chữ ký, đúng số thỏa thuận' };
     it('denies missing reviewer and short attestation', async () => {
@@ -63,6 +80,14 @@ describe('P.09 F.18 independent signed evidence attestation', () => {
         expect(db.audit_logs.create).toHaveBeenCalledWith(expect.objectContaining({
             data: expect.objectContaining({ action: 'P09_F18_SIGNED_EVIDENCE_VERIFIED', user_id: actor }),
         }));
+    });
+    it('rejects a tampered physical file before attestation and invalidates status',async()=>{
+        writeFileSync(join(root,'documents','signed.pdf'),Buffer.alloc(bytes.length,65));
+        await expect(service.verifyEvidence(agreementId,dto,actor)).rejects.toBeInstanceOf(ConflictException);
+        expect(db.workflow_approvals.create).not.toHaveBeenCalled();
+        db.workflow_approvals.findFirst.mockResolvedValue({approver_id:actor,status:'approved',
+            comment:JSON.stringify({signed_file_id:fileId,sha256:doc.sha256})});
+        expect(await service.evidenceStatus(agreementId)).toMatchObject({evidence_verified:false,signed_file_integrity:'failed'});
     });
     it('invalidates prior verification if a different signed file is now current', async () => {
         db.workflow_approvals.findFirst.mockResolvedValue({
