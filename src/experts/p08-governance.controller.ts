@@ -7,7 +7,7 @@ import {Permissions} from '../auth/permissions.decorator';
 import {getActorUserId} from '../security/security-request';
 import type {SecurityRequest} from '../security/security-request';
 import {P08GovernanceService} from './p08-governance.service';
-import {CreateF06DraftDto,RecordF07Dto} from './dto/p08-governance.dto';
+import {CreateF06DraftDto,RecordF07Dto,P08DecisionNoteDto} from './dto/p08-governance.dto';
 
 @Controller('p08/personnel')
 @UseGuards(JwtAuthGuard,RolesGuard,PermissionsGuard)
@@ -15,7 +15,15 @@ import {CreateF06DraftDto,RecordF07Dto} from './dto/p08-governance.dto';
 @Permissions('experts.manage')
 export class P08GovernanceController {
     constructor(private readonly service:P08GovernanceService){}
-    @Get('f01-source') f01(){return this.service.f01Source();}
+    @Get('f01-source') f01(){return this.service.f01AttestationStatus();}
+    @Get('authority') authority(@Req() req:SecurityRequest){return this.service.canActAsQmr(getActorUserId(req)??'').then(qmr=>({qmr}));}
+    @Post('f01-attest') attest(@Body() dto:P08DecisionNoteDto,@Req() req:SecurityRequest){return this.service.attestF01(dto.note,getActorUserId(req)??'');}
+    @Post(':id/records/:recordId/f06-approve') approve(@Param('id',ParseUUIDPipe) id:string,@Param('recordId',ParseUUIDPipe) recordId:string,@Body() dto:P08DecisionNoteDto,@Req() req:SecurityRequest){
+        return this.service.recordDecision(id,recordId,'F06_APPROVE',dto.note,getActorUserId(req)??'');
+    }
+    @Post(':id/records/:recordId/f07-follow-up') followUp(@Param('id',ParseUUIDPipe) id:string,@Param('recordId',ParseUUIDPipe) recordId:string,@Body() dto:P08DecisionNoteDto,@Req() req:SecurityRequest){
+        return this.service.recordDecision(id,recordId,'F07_FOLLOW_UP',dto.note,getActorUserId(req)??'');
+    }
     @Get(':id/records') list(@Param('id',ParseUUIDPipe) id:string){return this.service.list(id);}
     @Post(':id/f06-draft') f06(@Param('id',ParseUUIDPipe) id:string,@Body() dto:CreateF06DraftDto,@Req() req:SecurityRequest){
         return this.service.createF06(id,dto,getActorUserId(req)??'');
@@ -25,5 +33,15 @@ export class P08GovernanceController {
     }
     @Get(':id/f10-evidence/:scopeId') f10(@Param('id',ParseUUIDPipe) id:string,@Param('scopeId',ParseUUIDPipe) scopeId:string){
         return this.service.f10Evidence(id,scopeId);
+    }
+}
+
+@Controller('p08/self')
+@UseGuards(JwtAuthGuard)
+export class P08SelfController {
+    constructor(private readonly service:P08GovernanceService){}
+    @Get('f06') list(@Req() req:SecurityRequest){return this.service.ownF06(getActorUserId(req)??'');}
+    @Post('f06/:recordId/acknowledge') acknowledge(@Param('recordId',ParseUUIDPipe) recordId:string,@Body() dto:P08DecisionNoteDto,@Req() req:SecurityRequest){
+        return this.service.acknowledgeOwnF06(recordId,dto.note,getActorUserId(req)??'');
     }
 }

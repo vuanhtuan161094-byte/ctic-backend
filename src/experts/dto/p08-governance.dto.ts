@@ -22,3 +22,5 @@ export class RecordF07Dto {
     @IsArray() @ArrayMinSize(10) @ArrayMaxSize(10) @ValidateNested({each:true}) @Type(()=>F07RatingDto)
     ratings!:F07RatingDto[];
 }
+
+export class P08DecisionNoteDto { @IsString() @Length(20,4000) note!:string; }

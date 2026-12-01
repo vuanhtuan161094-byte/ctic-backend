@@ -1,5 +1,7 @@
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException} from '@nestjs/common';
 import {PrismaService} from '../prisma/prisma.service';
+import {Prisma} from '@prisma/client';
+import {createHash} from 'crypto';
 import {resolveDocumentStoragePath} from '../common/storage-config';
 import {verifyStoredFileIntegrity} from '../common/upload-security';
 import {CreateF06DraftDto,RecordF07Dto} from './dto/p08-governance.dto';
@@ -13,6 +15,21 @@ export const F07_CRITERIA=[
 @Injectable()
 export class P08GovernanceService {
     constructor(private readonly prisma:PrismaService){}
+    // Explicit deployment authorization; ADMIN itself never confers QMR authority.
+    async canActAsQmr(actor:string) {
+        const ids=(process.env.CMP_P08_QMR_USER_IDS??'').split(',').map(v=>v.trim().toLowerCase())
+            .filter(v=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v));
+        if(!actor||!ids.includes(actor.toLowerCase())) return false;
+        const user=await this.prisma.users.findUnique({where:{id:actor},select:{status:true,user_roles:{select:{roles:{select:{role_name:true}}}}}});
+        return user?.status?.toLowerCase()==='active'&&user.user_roles.some(r=>r.roles.role_name.trim().toUpperCase()==='ADMIN');
+    }
+    private async requireQmr(actor:string) {
+        if(!await this.canActAsQmr(actor)) throw new ForbiddenException('Chưa được ủy quyền QMR cho nghiệp vụ P.08');
+    }
+    private digest(value:string) {return createHash('sha256').update(value).digest('hex');}
+    private binding(comment:string|null|undefined):Record<string,unknown> {
+        try {const parsed=JSON.parse(comment??'{}');return parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{};}catch{return {};}
+    }
     private date(value:string) {
         if(!/^\d{4}-\d{2}-\d{2}$/.test(value??'')) throw new BadRequestException('Ngày không hợp lệ');
         const d=new Date(value+'T00:00:00.000Z');
@@ -39,6 +56,31 @@ export class P08GovernanceService {
         return {form_code:'F.01-P.08',ready,template_id:source?.id??null,revision:source?.revision_label??null,
             sha256:file?.sha256??null,file_id:ready?file?.id??null:null,filename:ready?file?.original_name??null:null,
             note:'Cần dùng ma trận năng lực đã được QMR phê duyệt; trạng thái mẫu hiệu lực không tự xác nhận chức danh QMR của người duyệt.'};
+    }
+    async f01AttestationStatus() {
+        const source=await this.f01Source();
+        const approval=source.template_id?await this.prisma.workflow_approvals.findFirst({
+            where:{entity_type:'P08_F01_QMR',entity_id:source.template_id},orderBy:{step_no:'desc'}}):null;
+        const proof=this.binding(approval?.comment);
+        return {...source,qmr_attested:Boolean(source.ready&&approval?.status==='approved'&&proof.sha256===source.sha256)};
+    }
+    async attestF01(note:string,actor:string) {
+        await this.requireQmr(actor);
+        const source=await this.f01Source();
+        if(!source.ready||!source.template_id||!source.sha256) throw new ConflictException('F.01 chưa có nguồn hiệu lực toàn vẹn');
+        const id=source.template_id,sha=source.sha256,reason=this.dtoText(note,20);
+        return this.prisma.$transaction(async tx=>{
+            await tx.$queryRaw`SELECT id FROM dbo.controlled_template_versions WITH (UPDLOCK,HOLDLOCK) WHERE id = ${id}`;
+            const exact=await tx.controlled_template_versions.findUnique({where:{id},include:{source_file:true,series:true}});
+            if(exact?.status!=='EFFECTIVE'||exact.series.status!=='ACTIVE'||exact.source_file?.sha256!==sha) throw new ConflictException('Nguồn F.01 đã thay đổi');
+            const prior=await tx.workflow_approvals.findFirst({where:{entity_type:'P08_F01_QMR',entity_id:id},orderBy:{step_no:'desc'}});
+            if(prior?.status==='approved'&&this.binding(prior.comment).sha256===sha) throw new ConflictException('Nguồn này đã được QMR xác nhận');
+            const proof=await tx.workflow_approvals.create({data:{entity_type:'P08_F01_QMR',entity_id:id,step_no:(prior?.step_no??0)+1,
+                status:'approved',approver_id:actor,approved_at:new Date(),comment:JSON.stringify({sha256:sha,note:reason})}});
+            await tx.audit_logs.create({data:{user_id:actor,action:'P08_F01_QMR_ATTEST',entity_type:'controlled_template_version',entity_id:id,
+                outcome:'SUCCESS',details_json:JSON.stringify({approval_id:proof.id,sha256:sha})}});
+            return {qmr_attested:true,template_id:id};
+        },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
     }
     private dtoText(value:string,minimum=1) {
         if(typeof value!=='string'||value.trim().length<minimum) throw new BadRequestException('Thiếu nội dung bắt buộc');
@@ -88,7 +130,67 @@ export class P08GovernanceService {
         await this.subject(expertId);
         const records=await this.prisma.p08_personnel_records.findMany({where:{expert_id:expertId},
             orderBy:[{reference_date:'desc'},{created_at:'desc'}],take:100});
-        return records.map(({payload_json,...r})=>({...r,payload:JSON.parse(payload_json)}));
+        return this.decorate(records);
+    }
+    async recordDecision(expertId:string,recordId:string,action:'F06_APPROVE'|'F07_FOLLOW_UP',note:string,actor:string) {
+        await this.requireQmr(actor);
+        const subject=await this.subject(expertId,actor);
+        const reason=this.dtoText(note,20);
+        const source=action==='F06_APPROVE'?await this.f01AttestationStatus():null;
+        return this.prisma.$transaction(async tx=>{
+            await tx.$queryRaw`SELECT id FROM dbo.p08_personnel_records WITH (UPDLOCK,HOLDLOCK) WHERE id = ${recordId}`;
+            const record=await tx.p08_personnel_records.findFirst({where:{id:recordId,expert_id:expertId}});
+            if(!record) throw new NotFoundException('Không tìm thấy hồ sơ P.08');
+            const payload=this.binding(record.payload_json);
+            if(action==='F06_APPROVE') {
+                if(record.form_code!=='F.06-P.08'||record.status!=='DRAFT'||subject.status!=='active'||subject.profile_status!=='APPROVED') throw new ConflictException('F.06 không đủ điều kiện');
+                if(record.created_by.toLowerCase()===actor.toLowerCase()) throw new ForbiddenException('Người lập không tự duyệt F.06');
+                if(!source?.qmr_attested||record.criteria_template_id!==source.template_id||record.criteria_sha256!==source.sha256) throw new ConflictException('F.01 đã thay đổi hoặc chưa có xác nhận QMR');
+            }else if(record.form_code!=='F.07-P.08'||!payload.management_action_required) throw new ConflictException('Không có biện pháp F.07 cần xác nhận');
+            const type=action==='F06_APPROVE'?'P08_F06_QMR':'P08_F07_FOLLOW_UP';
+            const prior=await tx.workflow_approvals.findFirst({where:{entity_type:type,entity_id:recordId},orderBy:{step_no:'desc'}});
+            if(prior?.status==='approved') throw new ConflictException('Đã ghi nhận quyết định trên hồ sơ này');
+            const proof=await tx.workflow_approvals.create({data:{entity_type:type,entity_id:recordId,step_no:(prior?.step_no??0)+1,
+                approver_id:actor,status:'approved',approved_at:new Date(),comment:JSON.stringify({payload_sha256:this.digest(record.payload_json),note:reason})}});
+            await tx.audit_logs.create({data:{user_id:actor,action:'P08_'+action,entity_type:'expert_personnel',entity_id:expertId,
+                outcome:'SUCCESS',details_json:JSON.stringify({record_id:recordId,approval_id:proof.id})}});
+            return {record_id:recordId,decision_recorded:true};
+        },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    }
+    async acknowledgeOwnF06(recordId:string,note:string,actor:string) {
+        if(!actor) throw new ForbiddenException('Thiếu tài khoản');
+        const reason=this.dtoText(note,20);
+        return this.prisma.$transaction(async tx=>{
+            await tx.$queryRaw`SELECT id FROM dbo.p08_personnel_records WITH (UPDLOCK,HOLDLOCK) WHERE id = ${recordId}`;
+            const record=await tx.p08_personnel_records.findFirst({where:{id:recordId,form_code:'F.06-P.08',expert:{user_id:actor,status:'active',profile_status:'APPROVED'}}});
+            if(!record) throw new ForbiddenException('Không có quyền xác nhận hồ sơ này');
+            const approved=await tx.workflow_approvals.findFirst({where:{entity_type:'P08_F06_QMR',entity_id:recordId},orderBy:{step_no:'desc'}});
+            const hash=this.digest(record.payload_json);
+            if(approved?.status!=='approved'||this.binding(approved.comment).payload_sha256!==hash) throw new ConflictException('F.06 chưa có phê duyệt QMR hợp lệ');
+            const prior=await tx.workflow_approvals.findFirst({where:{entity_type:'P08_F06_ACK',entity_id:recordId},orderBy:{step_no:'desc'}});
+            if(prior?.status==='approved') throw new ConflictException('Đã xác nhận F.06');
+            const proof=await tx.workflow_approvals.create({data:{entity_type:'P08_F06_ACK',entity_id:recordId,step_no:(prior?.step_no??0)+1,
+                status:'approved',approver_id:actor,approved_at:new Date(),comment:JSON.stringify({payload_sha256:hash,note:reason})}});
+            await tx.audit_logs.create({data:{user_id:actor,action:'P08_F06_ACK',entity_type:'expert_personnel',entity_id:record.expert_id,
+                outcome:'SUCCESS',details_json:JSON.stringify({record_id:recordId,approval_id:proof.id})}});
+            return {record_id:recordId,acknowledged:true};
+        },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    }
+    async ownF06(actor:string) {
+        if(!actor) throw new ForbiddenException('Thiếu tài khoản');
+        const records=await this.prisma.p08_personnel_records.findMany({where:{form_code:'F.06-P.08',expert:{user_id:actor,status:'active',profile_status:'APPROVED'}},
+            orderBy:{created_at:'desc'},take:100});
+        const decorated=await this.decorate(records);
+        return decorated.filter(r=>r.qmr_approved);
+    }
+    private async decorate<T extends {id:string;form_code:string;payload_json:string}>(records:T[]) {
+        const proofs=records.length?await this.prisma.workflow_approvals.findMany({where:{entity_id:{in:records.map(r=>r.id)},
+            entity_type:{in:['P08_F06_QMR','P08_F06_ACK','P08_F07_FOLLOW_UP']}},orderBy:{step_no:'desc'}}):[];
+        return records.map(({payload_json,...record})=>{
+            const has=(type:string)=>{const p=proofs.find(x=>x.entity_id===record.id&&x.entity_type===type);
+                return p?.status==='approved'&&this.binding(p.comment).payload_sha256===this.digest(payload_json);};
+            return {...record,payload:JSON.parse(payload_json),qmr_approved:has('P08_F06_QMR'),acknowledged:has('P08_F06_ACK'),follow_up_confirmed:has('P08_F07_FOLLOW_UP')};
+        });
     }
     async f10Evidence(expertId:string,scopeId:string) {
         await this.subject(expertId);
