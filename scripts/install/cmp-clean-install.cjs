@@ -146,7 +146,7 @@ async function launch(c,smokePassword){
    const data=await login.json();const token=data.access_token??data.accessToken;
    if(!token)fail('Initial admin access token missing');
    const me=await fetch('http://127.0.0.1:3000/auth/me',{headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});
-   if(!me.ok||!(await me.json()).user?.roles?.includes('ADMIN'))fail('Initial admin access role missing');
+   if(!me.ok||!(await me.json()).user?.roles?.some(r=>String(r).trim().toUpperCase()==='ADMIN'))fail('Initial admin access role missing');
    const denied=await fetch('http://127.0.0.1:3000/auth/me');
    if(denied.status!==401)fail('Anonymous auth boundary failed');
    console.log('PASS actual SQL-backed login, ADMIN access and anonymous denial; frontend HTTP ready');
@@ -160,14 +160,14 @@ async function launch(c,smokePassword){
   await Promise.all(children.map(child=>child.exitCode!==null||child.signalCode?Promise.resolve():new Promise(resolve=>{child.once('exit',resolve);setTimeout(resolve,5000).unref();})));
  }
 }
-async function backupInitial(master,c){
+async function backupInitial(master,c,snapshotName='initial-storage-snapshot'){
  await identity(master,'master');
  const folder=(await master.request().query("SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultBackupPath')) AS folder")).recordset[0]?.folder;
  if(!folder)fail('SQL Server default backup directory unavailable');
  const file=folder.replace(/[\\/]+$/,'')+(folder.includes('\\')?'\\':'/')+DB+'_R9_'+crypto.randomBytes(8).toString('hex')+'.bak';
  await master.request().input('file',driver().NVarChar(4000),file).query('BACKUP DATABASE ['+DB+'] TO DISK=@file WITH COPY_ONLY, CHECKSUM');
  await master.request().input('file',driver().NVarChar(4000),file).query('RESTORE VERIFYONLY FROM DISK=@file WITH CHECKSUM');
- const snapshot=path.join(c.home,'initial-storage-snapshot');
+ const snapshot=path.join(c.home,snapshotName);
  fs.cpSync(c.storage,snapshot,{recursive:true,errorOnExist:true,force:false});
  return {sql_backup_verified:true,sql_backup_path:file,storage_snapshot:snapshot};
 }
@@ -187,6 +187,7 @@ async function setup(e){
  await portFree(3000);await portFree(5173);
  const suffix=crypto.randomBytes(6).toString('hex');
  const c={phase:'INSTALLING',db:DB,home,frontend,port,backendSha,frontendSha,storage:path.join(home,DB),runtimeUser:'cmp_r9_runtime_'+suffix,runtimePassword:pw(),migrationUser:'cmp_r9_migration_'+suffix,migrationPassword:pw(),jwt:crypto.randomBytes(48).toString('hex'),adminUsername:e.CMP_R9_ADMIN_USERNAME};
+ if(process.env.GITHUB_ACTIONS==='true')for(const secret of [c.runtimePassword,c.migrationPassword,c.jwt])console.log('::add-mask::'+secret);
  const master=await connect(sqlConfig(port,e.CMP_R9_SQL_ADMIN,e.CMP_R9_SQL_ADMIN_PASSWORD,'master'));
  try{
   writeConfig(c,true);
@@ -217,12 +218,20 @@ async function setup(e){
 async function main(){
  const command=process.argv[2];
  if(command==='setup')return setup(process.env);
- if(!['start','doctor'].includes(command)||process.env.NODE_ENV==='production')fail('Use setup, start, or doctor in local UAT only');
+ if(!['start','doctor','backup'].includes(command)||process.env.NODE_ENV==='production')fail('Use setup, start, doctor, or backup in local UAT only');
  const home=process.env.CMP_R9_HOME;
  if(!home||!path.isAbsolute(home))fail('CMP_R9_HOME required');
  const c=load(home);
  runNode(ROOT,'scripts/database-schema-contract-patch36c1.cjs',[],runtimeEnv(c));
  if(command==='start')return launch(c);
+ if(command==='backup'){
+  if(process.env.CMP_R9_CONFIRM!=='BACKUP_LOCAL_P09_TEST_ONLY'||!process.env.CMP_R9_SQL_ADMIN||!process.env.CMP_R9_SQL_ADMIN_PASSWORD)fail('Explicit local backup authorization and operator credentials required');
+  await portFree(3000);await portFree(5173);
+  const master=await connect(sqlConfig(c.port,process.env.CMP_R9_SQL_ADMIN,process.env.CMP_R9_SQL_ADMIN_PASSWORD,'master'));
+  try{const stamp=new Date().toISOString().replace(/[^0-9]/g,'')+'-'+crypto.randomBytes(4).toString('hex');const backup=await backupInitial(master,c,'storage-snapshot-'+stamp);
+   fs.writeFileSync(path.join(c.home,'backup-'+stamp+'.private.json'),JSON.stringify(backup,null,2)+'\n',{mode:0o600,flag:'wx'});console.log('BACKUP_PASS: verified SQL backup and storage snapshot. See private manifest in install home.');}
+  finally{await master.close();}return;
+ }
  console.log('DOCTOR_PASS: exact installed SHAs, storage marker and SQL schema/migration contract verified.');
 }
 if(require.main===module)main().catch(e=>{console.error('CMP R9 BLOCKED: '+String(e.message).replace(/sqlserver:\/\/[^\r\n]+/gi,'[redacted]').replace(/[a-f0-9]{48}Aa1!/g,'[redacted]'));process.exitCode=1;});

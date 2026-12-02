@@ -87,5 +87,5 @@ jobs:
           $tokens=$null; $errors=$null
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/install/CMP-CLEAN-INSTALL.ps1').Path,[ref]$tokens,[ref]$errors)
           if($errors.Count){$errors | Format-List;throw 'PowerShell parser failure'}
-          foreach($f in @('CMP_SETUP.cmd','CMP_START.cmd','CMP_DOCTOR.cmd')){if(-not(Test-Path $f)){throw "Missing $f"}}
+          foreach($f in @('CMP_SETUP.cmd','CMP_START.cmd','CMP_DOCTOR.cmd','CMP_BACKUP.cmd','CMP_RESTORE.cmd')){if(-not(Test-Path $f)){throw "Missing $f"}}
           Write-Host 'PASS Windows launcher syntax and entrypoints (not SQL runtime)'

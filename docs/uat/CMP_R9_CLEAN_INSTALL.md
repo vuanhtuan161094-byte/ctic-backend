@@ -10,3 +10,6 @@ CMP_START.cmd uses the installed SHA pair and private configuration. It never au
 
 ## Not yet a commercial deployment
 Owner-controlled organization profile, approved scheme/standard editions, IAF/NACE mappings, CTIC capability, controlled templates and QMR/F10 authority must be imported/approved before real P.08/P.09 UAT; no invented master data or approvals. Do not expose the local installer to the network. Existing scripts/production/backup-database.ps1, backup-storage.ps1 and restore-drill.ps1 remain the controlled future backup/restore path; no automatic restore or update of existing data in R9. No production or DEMO touched. CI uses disposable SQL Server, no credentials from user machine; Windows Express and real user environment are not proven by Linux CI.
+
+## Subsequent local backup
+Stop CMP and all other writers, then run `CMP_BACKUP.cmd`. This checks the pinned installation, refuses occupied application ports, prompts for a SQL backup operator credential, writes a new COPY_ONLY + CHECKSUM backup with RESTORE VERIFYONLY and a separate storage snapshot/private manifest. A restore drill can be run using `CMP_RESTORE.cmd` with explicit parameters; it uses the existing restore-drill script, only on a new isolated restore-test DB. It does not change the installed DB or configuration. No automated update or restore-over-existing is authorized in R9.

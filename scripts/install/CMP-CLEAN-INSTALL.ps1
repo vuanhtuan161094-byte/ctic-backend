@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('Setup','Start','Doctor')][string]$Mode='Setup',[string]$FrontendPath,[int]$SqlPort=1433,[string]$InstallHome=(Join-Path $env:LOCALAPPDATA 'CTIC-CMP-R9'))
+param([ValidateSet('Setup','Start','Doctor','Backup')][string]$Mode='Setup',[string]$FrontendPath,[int]$SqlPort=1433,[string]$InstallHome=(Join-Path $env:LOCALAPPDATA 'CTIC-CMP-R9'))
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if($env:NODE_ENV -eq 'production'){throw 'Production context prohibited.'}
@@ -17,6 +17,17 @@ function Run-Node([string]$Command){
  Push-Location $root
  try{& node (Join-Path $root 'scripts\install\cmp-clean-install.cjs') $Command;if($LASTEXITCODE -ne 0){throw "CMP $Command blocked."}}
  finally{Pop-Location}
+}
+if($Mode -eq 'Backup'){
+ $confirm=Read-Host 'Stop CMP and other writers first. Type BACKUP_LOCAL_P09_TEST_ONLY'
+ if($confirm -cne 'BACKUP_LOCAL_P09_TEST_ONLY'){throw 'Cancelled.'}
+ try{
+  $env:CMP_R9_CONFIRM=$confirm
+  $env:CMP_R9_SQL_ADMIN=Read-Host 'SQL backup operator login'
+  $env:CMP_R9_SQL_ADMIN_PASSWORD=Read-Secret 'SQL backup operator password'
+  Run-Node 'backup'
+ }finally{foreach($name in @('CMP_R9_CONFIRM','CMP_R9_SQL_ADMIN','CMP_R9_SQL_ADMIN_PASSWORD')){Remove-Item "Env:$name" -ErrorAction SilentlyContinue}}
+ exit
 }
 if($Mode -ne 'Setup'){Run-Node ($Mode.ToLowerInvariant());exit}
 if(-not $FrontendPath){$FrontendPath=Read-Host 'Path to separate clean ctic-frontend checkout'}
