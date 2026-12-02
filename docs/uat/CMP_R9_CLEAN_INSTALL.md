@@ -1,0 +1,12 @@
+# R9 — CLEAN INSTALL (local UAT only)
+New DB: CTIC_Certification_P09_test. No recovery of old data. Existing databases and storage are never dropped or overwritten.
+
+## Windows prerequisites
+Install SQL Server Express or Developer locally, enable SQL authentication and local TCP (default port 1433), start the service. Install Node.js 24 LTS and Git. Install LibreOffice separately for Word-to-PDF conversion. This installer checks prerequisites; it does not silently install SQL, change Windows services, enable networking or elevate permissions.
+
+Use separate clean checkouts of both repositories on the existing feature/ux-fix-batch01 branch. No local .env files in these checkouts. Do not copy old configuration. Use exact tested SHA pair; setup records actual SHAs. Run CMP_SETUP.cmd from the backend checkout. Provide frontend path, existing local SQL administrator credentials and a NEW CMP administrator identity/password. Secrets are prompted and never committed. Setup creates a new private directory under LocalAppData, with ACL for current user and SYSTEM, runtime/migration SQL principals, new database, migrations, RBAC seed, one admin, isolated storage, builds, real login smoke, and an initial verified SQL backup plus storage snapshot. No demo business data. On failure STOP; never rerun into the existing database. A DBA must inspect the partial install; no auto-drop or migrate-resolve.
+
+CMP_START.cmd uses the installed SHA pair and private configuration. It never auto-pulls or migrates; only binds 127.0.0.1. CMP_DOCTOR.cmd checks exact checkouts, storage identity and physical SQL contract. For custom directory pass -InstallHome. Do not share installation.private.json or initial-backup.private.json. SQL backup is in SQL instance default backup folder. Copy SQL and storage backups to protected external storage.
+
+## Not yet a commercial deployment
+Owner-controlled organization profile, approved scheme/standard editions, IAF/NACE mappings, CTIC capability, controlled templates and QMR/F10 authority must be imported/approved before real P.08/P.09 UAT; no invented master data or approvals. Do not expose the local installer to the network. Existing scripts/production/backup-database.ps1, backup-storage.ps1 and restore-drill.ps1 remain the controlled future backup/restore path; no automatic restore or update of existing data in R9. No production or DEMO touched. CI uses disposable SQL Server, no credentials from user machine; Windows Express and real user environment are not proven by Linux CI.

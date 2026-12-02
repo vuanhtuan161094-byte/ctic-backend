@@ -1,18 +1,3 @@
-require('dotenv/config');
-
-const { PrismaMssql } = require('@prisma/adapter-mssql');
-const { PrismaClient } = require('@prisma/client');
-
-const databaseUrl = process.env.DATABASE_URL;
-
-if (!databaseUrl) {
-    throw new Error('Thiếu biến môi trường DATABASE_URL');
-}
-
-const prisma = new PrismaClient({
-    adapter: new PrismaMssql(databaseUrl),
-});
-
 const permissions = [
     'applications.manage',
     'applications.read',
@@ -234,7 +219,7 @@ const roleDefinitions = {
     },
 };
 
-async function main() {
+async function seedRoles(prisma) {
     const permissionRecords = new Map();
 
     for (const permissionName of permissions) {
@@ -293,11 +278,13 @@ async function main() {
     );
 }
 
-main()
-    .catch((error) => {
-        console.error(error);
-        process.exitCode = 1;
-    })
-    .finally(async () => {
-        await prisma.$disconnect();
-    });
+module.exports = {seedRoles,permissions,roleDefinitions};
+if(require.main===module){
+    require('dotenv/config');
+    const {PrismaMssql}=require('@prisma/adapter-mssql');
+    const {PrismaClient}=require('@prisma/client');
+    const databaseUrl=process.env.DATABASE_URL;
+    if(!databaseUrl)throw new Error('Thiếu biến môi trường DATABASE_URL');
+    const prisma=new PrismaClient({adapter:new PrismaMssql(databaseUrl)});
+    seedRoles(prisma).catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>prisma.$disconnect());
+}

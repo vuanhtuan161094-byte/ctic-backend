@@ -1,0 +1,71 @@
+name: CMP Clean SQL Install
+on:
+  push:
+    branches: [feature/ux-fix-batch01]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cmp-clean-install-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  clean-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: backend
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: vuanhtuan161094-byte/ctic-frontend
+          ref: ae3a5fd59b9cbfe860278f00c60060b8b37c088a
+          path: frontend
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install clean checkouts
+        run: |
+          npm --prefix backend ci
+          npm --prefix frontend ci
+          node --test backend/scripts/install/cmp-clean-install.test.cjs
+      - name: Create disposable SQL Server
+        shell: bash
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 24)Aa1!"
+          echo "::add-mask::$password"
+          echo "CMP_R9_SQL_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          docker run -d --name cmp-r9-sql -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e "MSSQL_SA_PASSWORD=$password" -p 127.0.0.1:1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+          for i in $(seq 1 60); do
+            if docker exec cmp-r9-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q "SELECT 1" >/dev/null 2>&1; then exit 0; fi
+            sleep 2
+          done
+          echo "Disposable SQL failed readiness"; exit 1
+      - name: Fresh database migration seed login and verified backup
+        working-directory: backend
+        shell: bash
+        env:
+          CMP_R9_CONFIRM: CREATE_NEW_LOCAL_P09_TEST_ONLY
+          CMP_R9_SQL_ADMIN: sa
+          CMP_R9_ADMIN_USERNAME: cleanadmin
+          CMP_R9_ADMIN_EMAIL: cleanadmin@example.invalid
+          CMP_R9_ADMIN_NAME: Clean install test
+        run: |
+          set -euo pipefail
+          export CMP_R9_ADMIN_PASSWORD="$(openssl rand -hex 24)Aa1!"
+          echo "::add-mask::$CMP_R9_ADMIN_PASSWORD"
+          export CMP_R9_HOME="$RUNNER_TEMP/cmp-r9-private"
+          export CMP_R9_FRONTEND_REPO="$GITHUB_WORKSPACE/frontend"
+          mkdir -m 700 "$CMP_R9_HOME"
+          node scripts/install/cmp-clean-install.cjs setup
+          node scripts/install/cmp-clean-install.cjs doctor
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clean-install-receipt
+          path: ${{ runner.temp }}/cmp-r9-private/clean-install-receipt.json
+          if-no-files-found: ignore
+          retention-days: 7
