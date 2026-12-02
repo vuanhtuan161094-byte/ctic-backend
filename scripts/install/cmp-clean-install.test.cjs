@@ -7,7 +7,7 @@ const home=path.join(os.tmpdir(),'cmp-r9-test');
 const input={CMP_R9_CONFIRM:'CREATE_NEW_LOCAL_P09_TEST_ONLY',CMP_R9_SQL_ADMIN:'sa',CMP_R9_SQL_ADMIN_PASSWORD:'secret',CMP_R9_ADMIN_USERNAME:'admin',CMP_R9_ADMIN_EMAIL:'admin@example.invalid',CMP_R9_ADMIN_NAME:'Admin',CMP_R9_ADMIN_PASSWORD:'a-strong-password',CMP_R9_HOME:home,CMP_R9_FRONTEND_REPO:path.join(os.tmpdir(),'frontend')};
 test('explicit clean install guard',()=>{
  assert.equal(safeInputs(input).port,1433);
- for(const change of [{NODE_ENV:'production'},{CMP_R9_CONFIRM:''},{CMP_R9_SQL_PORT:'99999'},{CMP_R9_ADMIN_PASSWORD:'short'},{CMP_R9_HOME:'relative'}])assert.throws(()=>safeInputs({...input,...change}));
+ for(const change of [{NODE_ENV:'production'},{CMP_R9_CONFIRM:''},{CMP_R9_SQL_PORT:'99999'},{CMP_R9_ADMIN_PASSWORD:'short'},{CMP_R9_ADMIN_USERNAME:'a'.repeat(51)},{CMP_R9_HOME:'relative'}])assert.throws(()=>safeInputs({...input,...change}));
  assert.equal(outside(path.join(home,'child'),home),false);
  assert.equal(outside(path.join(os.tmpdir(),'other'),home),true);
 });

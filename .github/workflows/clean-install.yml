@@ -28,8 +28,12 @@ jobs:
           node-version: 24
       - name: Install clean checkouts
         run: |
+          git -C backend status --porcelain --untracked-files=no
+          git -C frontend status --porcelain --untracked-files=no
           npm --prefix backend ci
           npm --prefix frontend ci
+          git -C backend status --porcelain --untracked-files=no
+          git -C frontend status --porcelain --untracked-files=no
           node --test backend/scripts/install/cmp-clean-install.test.cjs
       - name: Create disposable SQL Server
         shell: bash
@@ -69,3 +73,19 @@ jobs:
           path: ${{ runner.temp }}/cmp-r9-private/clean-install-receipt.json
           if-no-files-found: ignore
           retention-days: 7
+
+  windows-launcher:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Parse PowerShell clean installer and verify entrypoints
+        shell: powershell
+        run: |
+          $tokens=$null; $errors=$null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/install/CMP-CLEAN-INSTALL.ps1').Path,[ref]$tokens,[ref]$errors)
+          if($errors.Count){$errors | Format-List;throw 'PowerShell parser failure'}
+          foreach($f in @('CMP_SETUP.cmd','CMP_START.cmd','CMP_DOCTOR.cmd')){if(-not(Test-Path $f)){throw "Missing $f"}}
+          Write-Host 'PASS Windows launcher syntax and entrypoints (not SQL runtime)'

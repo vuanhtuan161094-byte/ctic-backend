@@ -17,7 +17,7 @@ function safeInputs(e){
  const port=Number(e.CMP_R9_SQL_PORT??1433);
  if(!Number.isInteger(port)||port<1||port>65535)fail('Invalid SQL port');
  if(!e.CMP_R9_SQL_ADMIN||!e.CMP_R9_SQL_ADMIN_PASSWORD)fail('SQL administrator credentials required');
- if(!/^[a-z0-9_.-]{3,64}$/.test(e.CMP_R9_ADMIN_USERNAME??''))fail('Invalid CMP administrator username');
+ if(!/^[a-z0-9_.-]{3,50}$/.test(e.CMP_R9_ADMIN_USERNAME??''))fail('Invalid CMP administrator username');
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.CMP_R9_ADMIN_EMAIL??''))fail('Invalid CMP administrator email');
  if(!e.CMP_R9_ADMIN_NAME?.trim()||e.CMP_R9_ADMIN_NAME.length>200)fail('Administrator name required');
  if(Buffer.byteLength(e.CMP_R9_ADMIN_PASSWORD??'')<12||Buffer.byteLength(e.CMP_R9_ADMIN_PASSWORD??'')>72)fail('CMP password must be 12-72 UTF-8 bytes');
@@ -26,7 +26,8 @@ function safeInputs(e){
 }
 function git(dir,args){return execFileSync('git',args,{cwd:dir,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}
 function checkout(dir,expected){
- if(git(dir,['status','--porcelain','--untracked-files=no']))fail('Tracked local changes; use a clean checkout');
+ const dirty=git(dir,['status','--porcelain','--untracked-files=no']);
+ if(dirty)fail('Tracked local changes in '+path.basename(dir)+': '+dirty.split('\n').slice(0,15).join('; ')+'; use a clean checkout');
  const head=git(dir,['rev-parse','HEAD']);
  if(expected&&head!==expected)fail('Checkout SHA differs from installed release');
  // The source checkout must be the existing feature branch or a pinned detached CI checkout.
@@ -63,7 +64,7 @@ function runNode(dir,relative,args,env){
   const output=String(r.stdout??'')+'\n'+String(r.stderr??'');
   const redacted=output.replace(/sqlserver:\/\/[^\r\n]+/gi,'[SQL URL redacted]').replace(/(password|pwd|secret|token)\s*[:=]\s*[^\s;]+/gi,'$1=[redacted]');
   const codes=redacted.match(/\bP\d{4}\b/g)||[];
-  console.error(redacted.split('\n').filter(x=>/Error:|DATABASE CONTRACT: FAIL|Missing tables|Missing columns|Type mismatches|Nullability mismatches|Migration name:|Database error code:|Database error:|error TS/.test(x)).slice(0,20).map(x=>x.replace(/Aa1!/g,'[redacted]')).join('\n'));
+  console.error(redacted.split('\n').filter(x=>/Error:|DATABASE CONTRACT: FAIL|Missing tables|Missing columns|Type mismatches|Nullability mismatches|Migration name:|Database error code:|Database error:|error TS/.test(x)).slice(0,20).map(x=>x.replace(/[a-f0-9]{48}Aa1!/g,'[redacted]')).join('\n'));
   fail(relative+' failed (exit '+String(r.status)+', '+[...new Set(codes)].join(',')+'). Do not rerun setup over partial database.');
  }
  console.log('PASS '+relative+' '+args.join(' '));
@@ -204,13 +205,13 @@ async function setup(e){
   runNode(frontend,'node_modules/vite/bin/vite.js',['build','--config','vite.ctic.config.ts'],frontendEnv());
   await launch(c,e.CMP_R9_ADMIN_PASSWORD);
   const backup=await backupInitial(master,c);
-  c.phase='READY';writeConfig(c);
   const receipt={status:'CLEAN_INSTALL_PASS',database:DB,backend_sha:backendSha,frontend_sha:frontendSha,counts,
    migration_count:fs.readdirSync(path.join(ROOT,'prisma/migrations')).filter(x=>fs.existsSync(path.join(ROOT,'prisma/migrations',x,'migration.sql'))).length,
    sql_backup_verified:backup.sql_backup_verified,storage_snapshot_created:true,admin_login_verified:true,frontend_http_verified:true,
    approved_master_data_and_templates_required:true,receipt_sha256:sha(backendSha+frontendSha+JSON.stringify(counts))};
   fs.writeFileSync(path.join(home,'initial-backup.private.json'),JSON.stringify(backup,null,2)+'\n',{mode:0o600,flag:'wx'});
-  fs.writeFileSync(path.join(home,'clean-install-receipt.json'),JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});console.log(JSON.stringify(receipt));
+  fs.writeFileSync(path.join(home,'clean-install-receipt.json'),JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});
+  c.phase='READY';writeConfig(c);console.log(JSON.stringify(receipt));
  }finally{await master.close();}
 }
 async function main(){
@@ -224,5 +225,5 @@ async function main(){
  if(command==='start')return launch(c);
  console.log('DOCTOR_PASS: exact installed SHAs, storage marker and SQL schema/migration contract verified.');
 }
-if(require.main===module)main().catch(e=>{console.error('CMP R9 BLOCKED: '+String(e.message).replace(/sqlserver:\/\/[^\r\n]+/gi,'[redacted]'));process.exitCode=1;});
+if(require.main===module)main().catch(e=>{console.error('CMP R9 BLOCKED: '+String(e.message).replace(/sqlserver:\/\/[^\r\n]+/gi,'[redacted]').replace(/[a-f0-9]{48}Aa1!/g,'[redacted]'));process.exitCode=1;});
 module.exports={safeInputs,outside,runtimeEnv,frontendEnv,sqlConfig};
