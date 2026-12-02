@@ -168,7 +168,8 @@ async function backupInitial(master,c,snapshotName='initial-storage-snapshot'){
  await master.request().input('file',driver().NVarChar(4000),file).query('BACKUP DATABASE ['+DB+'] TO DISK=@file WITH COPY_ONLY, CHECKSUM');
  await master.request().input('file',driver().NVarChar(4000),file).query('RESTORE VERIFYONLY FROM DISK=@file WITH CHECKSUM');
  const snapshot=path.join(c.home,snapshotName);
- fs.cpSync(c.storage,snapshot,{recursive:true,errorOnExist:true,force:false});
+ fs.mkdirSync(snapshot);
+ fs.cpSync(c.storage,path.join(snapshot,'storage'),{recursive:true,errorOnExist:true,force:false});
  return {sql_backup_verified:true,sql_backup_path:file,storage_snapshot:snapshot};
 }
 function load(home){

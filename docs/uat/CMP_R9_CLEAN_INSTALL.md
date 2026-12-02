@@ -13,3 +13,5 @@ Owner-controlled organization profile, approved scheme/standard editions, IAF/NA
 
 ## Subsequent local backup
 Stop CMP and all other writers, then run `CMP_BACKUP.cmd`. This checks the pinned installation, refuses occupied application ports, prompts for a SQL backup operator credential, writes a new COPY_ONLY + CHECKSUM backup with RESTORE VERIFYONLY and a separate storage snapshot/private manifest. A restore drill can be run using `CMP_RESTORE.cmd` with explicit parameters; it uses the existing restore-drill script, only on a new isolated restore-test DB. It does not change the installed DB or configuration. No automated update or restore-over-existing is authorized in R9.
+
+The storage snapshot uses `<snapshot>/storage` to match the existing restore drill. The wrapper checks that source backup and storage exist and the destination is new/empty before invoking the restore script. CI tests a subsequent backup and rejects a repeated setup, then reruns doctor. Restore drill itself still requires a local operator and actual restore test.
