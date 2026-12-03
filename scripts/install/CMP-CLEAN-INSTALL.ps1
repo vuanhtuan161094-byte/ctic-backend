@@ -4,8 +4,8 @@ $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if($env:NODE_ENV -eq 'production'){throw 'Production context prohibited.'}
 foreach($cmd in @('git.exe','node.exe','npm.cmd')){if(-not(Get-Command $cmd -ErrorAction SilentlyContinue)){throw "Missing $cmd. Install Git and Node.js 24 LTS first."}}
-$nodeMajor=[int]((& node -p 'process.versions.node.split(".")[0]'))
-if($nodeMajor -ne 24){throw 'Use Node.js 24 LTS for the clean installer.'}
+$nodeVersion=& node.exe --version
+if($LASTEXITCODE -ne 0 -or "$nodeVersion" -cnotmatch '^v24\.'){throw 'Use Node.js 24 LTS for the clean installer.'}
 $env:CMP_R9_HOME=[IO.Path]::GetFullPath($InstallHome)
 function Read-Secret([string]$Prompt){
  $secure=Read-Host $Prompt -AsSecureString

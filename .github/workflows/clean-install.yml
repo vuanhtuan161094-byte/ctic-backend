@@ -93,6 +93,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - name: Parse PowerShell clean installer and verify entrypoints
         shell: powershell
         run: |
@@ -102,7 +105,20 @@ jobs:
             if($errors.Count){$errors | Format-List;throw 'PowerShell parser failure'}
           }
           foreach($f in @('CMP_SETUP.cmd','CMP_START.cmd','CMP_DOCTOR.cmd','CMP_BACKUP.cmd','CMP_RESTORE.cmd','CMP_UPDATE.cmd','CMP_MASTER_DATA.cmd')){if(-not(Test-Path $f)){throw "Missing $f"}}
-          Write-Host 'PASS Windows launcher syntax and entrypoints (not SQL runtime)'
+          $nodeVersion=& node.exe --version
+          if($LASTEXITCODE -ne 0 -or "$nodeVersion" -cnotmatch '^v24\.'){throw 'Windows native Node version check failed'}
+          # Actual launcher invocation with a deliberately absent private install home.
+          # It must get past prerequisites and fail at the missing installation, not Node quoting.
+          $missing=Join-Path $env:RUNNER_TEMP 'cmp-r10-absent-private'
+          $oldPreference=$ErrorActionPreference
+          try{
+            $ErrorActionPreference='Continue'
+            $output=& powershell.exe -NoProfile -File scripts/install/CMP-CLEAN-INSTALL.ps1 -Mode Doctor -InstallHome $missing 2>&1 | Out-String
+            $doctorExit=$LASTEXITCODE
+          }finally{$ErrorActionPreference=$oldPreference}
+          if($doctorExit -eq 0 -or $output -notmatch 'CMP R9 BLOCKED:.*ENOENT'){throw "Unexpected Doctor rejection: $output"}
+          $global:LASTEXITCODE=0
+          Write-Host 'PASS Windows launcher syntax, entrypoints and native Node invocation (not SQL runtime)'
 
 
   update-rehearsal:
