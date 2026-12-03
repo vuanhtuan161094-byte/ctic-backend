@@ -20,3 +20,80 @@ jobs:
         with:
           node-version: 24
       - run: node --test scripts/install/cmp-prepare-industry.test.cjs
+
+  p08-p09-sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        independent_run: [1, 2]
+    env:
+      NODE_ENV: test
+      CMP_DATABASE_CONNECTION_ROLE: migration
+      P09_DISABLE_NOTIFICATION_SCHEDULER: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Create disposable SQL and fresh schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 24)Aa1!"
+          jwt="$(openssl rand -hex 48)"
+          echo "::add-mask::$password"
+          echo "::add-mask::$jwt"
+          url="sqlserver://127.0.0.1:1433;database=CTIC_Certification_P09_test;user=sa;password=$password;encrypt=true;trustServerCertificate=true"
+          echo "::add-mask::$url"
+          echo "TEST_DATABASE_URL=$url" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=$url" >> "$GITHUB_ENV"
+          echo "MIGRATION_DATABASE_URL=$url" >> "$GITHUB_ENV"
+          echo "JWT_SECRET=$jwt" >> "$GITHUB_ENV"
+          echo "STORAGE_ROOT=$RUNNER_TEMP/CTIC_Certification_P09_test" >> "$GITHUB_ENV"
+          mkdir -m 700 "$RUNNER_TEMP/CTIC_Certification_P09_test"
+          printf '%s\n' CTIC_Certification_P09_test > "$RUNNER_TEMP/CTIC_Certification_P09_test/.cmp-staging-only"
+          docker run -d --name cmp-business-sql -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e "MSSQL_SA_PASSWORD=$password" -p 127.0.0.1:1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+          for i in $(seq 1 60); do
+            if docker exec cmp-business-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q "SELECT 1" >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec cmp-business-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q "IF DB_ID(N'CTIC_Certification_P09_test') IS NOT NULL THROW 51000, 'Unexpected existing database', 1; CREATE DATABASE [CTIC_Certification_P09_test];"
+          docker exec cmp-business-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q "ALTER DATABASE [CTIC_Certification_P09_test] SET AUTO_CLOSE OFF;"
+          docker exec cmp-business-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -d CTIC_Certification_P09_test -Q "SELECT DB_NAME() AS database_name;"
+          export DATABASE_URL="$url" MIGRATION_DATABASE_URL="$url"
+          node node_modules/prisma/build/index.js migrate deploy
+          node node_modules/prisma/build/index.js generate
+      - name: Execute selected existing SQL business suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          # These are disposable CI test records, not the clean installation seed.
+          # Two matrix jobs use separate fresh database containers.
+          node node_modules/jest/bin/jest.js --config test/jest-e2e.json --runInBand --json --outputFile="$RUNNER_TEMP/business-results.json" \
+            certificate-full-lifecycle.e2e-spec.ts \
+            phase-2-full-role.e2e-spec.ts \
+            expert-competency-governance.e2e-spec.ts \
+            expert-development-monitoring.e2e-spec.ts \
+            expert-resource-independence.e2e-spec.ts \
+            master-data-configuration-import.e2e-spec.ts \
+            import-integrity.e2e-spec.ts \
+            document-control-lifecycle.e2e-spec.ts \
+            application-review-cb-capability.e2e-spec.ts \
+            surveillance-information-snapshot.e2e-spec.ts
+      - name: Record non-sensitive exact run evidence
+        if: always()
+        shell: bash
+        run: |
+          node -e 'const fs=require("fs");const p=process.env.RUNNER_TEMP+"/business-results.json";if(!fs.existsSync(p))throw Error("Missing executed test report");const r=JSON.parse(fs.readFileSync(p));const evidence={backend_sha:process.env.GITHUB_SHA,independent_run:${{ matrix.independent_run }},database:"CTIC_Certification_P09_test",test_suites:r.numTotalTestSuites,passed_suites:r.numPassedTestSuites,tests:r.numTotalTests,passed:r.numPassedTests,failed:r.numFailedTests,pending:r.numPendingTests,scope:"CI_SERVICE_API_SQL_NOT_MANUAL_UAT",success:r.success};fs.writeFileSync(process.env.RUNNER_TEMP+"/business-receipt.json",JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));if(!r.success||r.numPassedTestSuites!==10||r.numPendingTests!==0)process.exitCode=1;'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p08-p09-sql-run-${{ matrix.independent_run }}
+          path: ${{ runner.temp }}/business-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14

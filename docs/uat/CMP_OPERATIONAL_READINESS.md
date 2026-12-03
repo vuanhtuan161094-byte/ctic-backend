@@ -15,3 +15,6 @@ After owner approval, use existing CMP_MASTER_DATA Plan/Preview/Review and the a
 2. P.08: owner assigns actual QMR and F10 approver identities, approves source versions, F.01 requirement matrix and F.10 evidence criteria. Enable initial QMS/EMS/OHSMS F10 enforcement only after isolated UAT; GHG sector authority and P.13 integration are separate.
 3. P.09: controlled F.08/F.16 DOCX, independently verified signed F.16, VI/VI-EN F.18 drafts and corrected VN-CN approval; no legal signature synthesized. Real role-based 3-year SQL UAT twice, evidence integrity and performance gates as documented in P09_RELEASE_GATES_20261113.md.
 4. Do not publish real customer/certificate data, or promote to production, until owner approvals and local evidence exist.
+
+## Automated operational SQL evidence
+A new independent two-job matrix executes the ten existing P.08/P.09 service/API SQL suites against two fresh disposable databases, with explicit isolated storage and random CI-only credentials. This is not manual role-driven UAT, real owner-approved source, a proof of runtime least privilege (tests use migration identity), or production authorization. The R10.2 handover remains pinned to the prior accepted runtime until the new pair is independently validated.
