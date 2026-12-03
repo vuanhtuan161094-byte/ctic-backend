@@ -31,18 +31,14 @@ jobs:
         shell: bash
         run: |
           set -e
-          # Candidate only; no forced upgrades or repository writeback.
-          set +e
-          npm audit fix --package-lock-only --ignore-scripts > audit-fix.log 2>&1
-          fix_status=$?
-          npm view cross-spawn versions --json > cross-spawn-versions.json
-          set -e
-          echo "Non-forced candidate exit: $fix_status"
+          # Targeted development-tool overrides only; registry resolves real lock integrity.
+          node -e 'const fs=require("fs"),p=require("./package.json");p.overrides={...p.overrides,"brace-expansion@1.x":"1.1.21","glob@>=9 <14.0.6":"14.0.6","minimatch@>=7 <11.0.8":"11.0.10","terser@>=5 <5.51.3":"5.51.3"};fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
+          npm install --package-lock-only --ignore-scripts --no-audit > audit-fix.log 2>&1 || { cat audit-fix.log; exit 1; }
           set +e
           npm audit --omit=dev --json > audit-candidate-runtime.json
           npm audit --json > audit-candidate-all.json
           set -e
-          node -e 'for(const f of ["audit-candidate-runtime.json","audit-candidate-all.json"]){const a=require("./"+f);console.log(f,JSON.stringify(a.metadata?.vulnerabilities??a.error??{}))}'
+          node -e 'for(const f of ["audit-candidate-runtime.json","audit-candidate-all.json"]){const a=require("./"+f);console.log(f,JSON.stringify(a.metadata?.vulnerabilities??a.error??{}));for(const [name,v] of Object.entries(a.vulnerabilities??{}))console.log("CANDIDATE",name,v.severity,JSON.stringify(v.via))}'
           git diff --stat -- package.json package-lock.json
           git diff -- package.json package-lock.json > dependency-candidate.patch
           node -e 'const fs=require("fs");const p=fs.readFileSync("dependency-candidate.patch","utf8");console.log("CMP_PATCH_START");for(const line of p.split("\n"))console.log("CMP_PATCH "+JSON.stringify(line));console.log("CMP_PATCH_END")'
@@ -53,6 +49,5 @@ jobs:
           path: |
             audit-*.json
             audit-fix.log
-            cross-spawn-versions.json
             dependency-candidate.patch
           retention-days: 7
