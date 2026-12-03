@@ -18,3 +18,5 @@ After owner approval, use existing CMP_MASTER_DATA Plan/Preview/Review and the a
 
 ## Automated operational SQL evidence
 A new independent two-job matrix executes the ten existing P.08/P.09 service/API SQL suites against two fresh disposable databases, with explicit isolated storage and random CI-only credentials. This is not manual role-driven UAT, real owner-approved source, a proof of runtime least privilege (tests use migration identity), or production authorization. The R10.2 handover remains pinned to the prior accepted runtime until the new pair is independently validated.
+
+The UNSD original correspondence includes section, division, group and class rows; preserve all 996 valid pairs and partial flags, not just level 4. A separate public-source job attempts actual original-byte downloads and candidate export without any private CTIC data. It fails closed if source availability/format/validation fails; no incomplete artifact is promoted. A successful download is not owner approval.

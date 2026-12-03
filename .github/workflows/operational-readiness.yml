@@ -97,3 +97,41 @@ jobs:
           path: ${{ runner.temp }}/business-receipt.json
           if-no-files-found: ignore
           retention-days: 14
+
+  public-reference-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Retrieve public original reference files only
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source"
+          isic='https://unstats.un.org/unsd/classifications/Econ/Download/In%20Text/ISIC_Rev_4_english_structure.Txt'
+          correspondence='https://unstats.un.org/unsd/classifications/Econ/tables/ISIC/ISIC4_NACE2/ISIC4_NACE2.txt'
+          nace='https://ec.europa.eu/eurostat/api/dissemination/sdmx/2.1/codelist/ESTAT/nace_r2?format=TSV'
+          fallback='https://dd.eionet.europa.eu/vocabulary/eurostat/nace_r2/csv'
+          curl --fail --location --proto '=https' --max-time 45 --retry 1 "$isic" -o isic.txt
+          curl --fail --location --proto '=https' --max-time 45 --retry 1 "$correspondence" -o correspondence.txt
+          format=TSV
+          if ! curl --fail --location --proto '=https' --max-time 45 "$nace" -o nace.txt; then
+            nace="$fallback"
+            format=CSV
+            curl --fail --location --proto '=https' --max-time 45 "$nace" -o nace.txt
+          fi
+          ISIC="$isic" NACE="$nace" CORRESPONDENCE="$correspondence" NACE_FORMAT="$format" node -e 'const fs=require("fs"),crypto=require("crypto");const item=(file,reference)=>({file,reference,sha256:crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex")});fs.writeFileSync("source-manifest.json",JSON.stringify({revision:"ISIC_REV_4_NACE_REV_2",nace_format:process.env.NACE_FORMAT,sources:{isic:item("isic.txt",process.env.ISIC),nace:item("nace.txt",process.env.NACE),correspondence:item("correspondence.txt",process.env.CORRESPONDENCE)},retrieved_at:new Date().toISOString(),approved:false},null,2));'
+          node "$GITHUB_WORKSPACE/scripts/install/cmp-prepare-industry.cjs" source-manifest.json "$RUNNER_TEMP/candidate"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: industry-reference-candidate-NOT-APPROVED
+          path: |
+            ${{ runner.temp }}/candidate/
+            ${{ runner.temp }}/source/source-manifest.json
+          retention-days: 14

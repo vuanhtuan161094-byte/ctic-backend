@@ -40,7 +40,8 @@ function build(manifest,isic,nace,correspondence){
  }
  const seen=new Set();
  const links=correspondence.map(r=>{
-  check(isicMap.get(r.isic)?.level===4&&naceMap.get(r.nace)?.level===4,'Invalid correspondence reference '+r.isic+' -> '+r.nace);
+  check(isicMap.has(r.isic)&&naceMap.has(r.nace),'Invalid correspondence reference '+r.isic+' -> '+r.nace);
+  check([0,1].includes(r.isicPart)&&[0,1].includes(r.nacePart),'Unexpected correspondence partial flag');
   const key=r.isic+'|'+r.nace;
   check(!seen.has(key),'Duplicate correspondence '+key);seen.add(key);
   const note=p.ISIC_NACE_SOURCE+'; ISIC partial='+r.isicPart+'; NACE partial='+r.nacePart;

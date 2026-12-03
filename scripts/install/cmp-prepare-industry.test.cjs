@@ -28,7 +28,9 @@ test('source hash is checked before parsing',()=>{
 test('candidate build leaves ambiguous OHSMS mapping and outside-IAF classes for explicit review',()=>{
  const i=[{code:'A',title:'s',level:1},{code:'01',title:'d',level:2,parent_code:'A'},{code:'011',title:'g',level:3,parent_code:'01'},{code:'0111',title:'c',level:4,parent_code:'011'}];
  const n=[{code:'C',title:'s',level:1},{code:'20',title:'d',level:2,parent_code:'C'},{code:'20.1',title:'g',level:3,parent_code:'20'},{code:'20.13',title:'c',level:4,parent_code:'20.1'}];
- const r=build({sources:{}},i,n,[{isic:'0111',nace:'20.13',mappingType:'PARTIAL',isicPart:1,nacePart:0}]);
+ const r=build({sources:{}},i,n,[{isic:'0111',nace:'20.13',mappingType:'PARTIAL',isicPart:1,nacePart:0},{isic:'A',nace:'C',mappingType:'EXACT',isicPart:0,nacePart:0}]);
+ assert.equal(r.evidence.counts.correspondence,2);
+ assert.match(r.files['ISIC_NACE_MAPPING.csv'],/ISIC_REV_4,A,NACE_REV_2,C,EXACT/);
  assert.equal(r.evidence.approved,false);
  assert.equal(r.evidence.publication,false);
  assert.match(r.files['REVIEW_EXCEPTIONS.csv'],/OHSMS,20\.13,REVIEW_REQUIRED/);
