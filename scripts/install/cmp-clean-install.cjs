@@ -172,12 +172,12 @@ async function backupInitial(master,c,snapshotName='initial-storage-snapshot'){
  fs.cpSync(c.storage,path.join(snapshot,'storage'),{recursive:true,errorOnExist:true,force:false});
  return {sql_backup_verified:true,sql_backup_path:file,storage_snapshot:snapshot};
 }
-function load(home){
+function load(home,checkouts=true){
  const c=JSON.parse(fs.readFileSync(configPath(home),'utf8'));
  if(c.home!==path.resolve(home)||c.db!==DB||c.phase!=='READY'||c.storage!==path.join(c.home,DB)||!outside(c.home,ROOT)||!outside(c.home,c.frontend))fail('Invalid or incomplete installation configuration');
  if(!/^cmp_r9_runtime_[a-f0-9]{12}$/.test(c.runtimeUser)||!/^cmp_r9_migration_[a-f0-9]{12}$/.test(c.migrationUser))fail('Invalid SQL principal');
  if(fs.readFileSync(path.join(c.storage,'.cmp-staging-only'),'utf8').trim()!==DB)fail('Storage identity mismatch');
- checkout(ROOT,c.backendSha);checkout(c.frontend,c.frontendSha);return c;
+ if(checkouts){checkout(ROOT,c.backendSha);checkout(c.frontend,c.frontendSha);}return c;
 }
 async function setup(e){
  const {port,home,frontend}=safeInputs(e);
@@ -216,9 +216,73 @@ async function setup(e){
   c.phase='READY';writeConfig(c);console.log(JSON.stringify(receipt));
  }finally{await master.close();}
 }
+function updatePlan(c,e,root=ROOT){
+ if(e.NODE_ENV==='production'||e.CMP_R9_CONFIRM!=='UPDATE_LOCAL_P09_TEST_ONLY')fail('Explicit local update authorization required');
+ if(!e.CMP_R9_SQL_ADMIN||!e.CMP_R9_SQL_ADMIN_PASSWORD||!e.CMP_R9_ADMIN_PASSWORD)fail('Backup operator and installed admin credentials required');
+ const old=e.CMP_R10_OLD_BACKEND,front=e.CMP_R9_FRONTEND_REPO;
+ if(!old||!front||!path.isAbsolute(old)||!path.isAbsolute(front))fail('Absolute old backend and candidate frontend required');
+ const canonical=p=>fs.realpathSync(p);
+ const dirs=[old,c.frontend,root,front].map(canonical);
+ if(new Set(dirs.map(p=>process.platform==='win32'?p.toLowerCase():p)).size!==4)fail('Use four separate source checkouts; never replace the installed checkouts in place');
+ if(dirs.some(d=>!outside(c.home,d)||!outside(d,c.home))||dirs.some((d,i)=>dirs.some((other,j)=>i!==j&&!outside(d,other))))fail('Checkouts and private installation must not overlap');
+ const [oldBackend,oldFrontend,backend,candidateFrontend]=dirs;
+ for(const v of [e.CMP_R10_BACKEND_SHA,e.CMP_R10_FRONTEND_SHA])if(!/^[a-f0-9]{40}$/.test(v??''))fail('Exact approved candidate SHAs required');
+ checkout(oldBackend,c.backendSha);checkout(oldFrontend,c.frontendSha);
+ checkout(backend,e.CMP_R10_BACKEND_SHA);checkout(candidateFrontend,e.CMP_R10_FRONTEND_SHA);
+ if(c.backendSha===e.CMP_R10_BACKEND_SHA&&c.frontendSha===e.CMP_R10_FRONTEND_SHA)fail('Candidate release is already installed');
+ for(const [dir,previous,next] of [[backend,c.backendSha,e.CMP_R10_BACKEND_SHA],[candidateFrontend,c.frontendSha,e.CMP_R10_FRONTEND_SHA]]){
+  git(dir,['merge-base','--is-ancestor',previous,next]);
+ }
+ if(git(backend,['diff','--name-only',c.backendSha,e.CMP_R10_BACKEND_SHA,'--','prisma/migrations','prisma/schema.prisma','prisma.config.ts']))fail('Schema or migration change requires separate approved migration procedure; no automatic migration');
+ return {...c,backendSha:e.CMP_R10_BACKEND_SHA,frontendSha:e.CMP_R10_FRONTEND_SHA,frontend:candidateFrontend};
+}
+function atomicConfig(c){
+ const temp=path.join(c.home,'.installation-'+crypto.randomBytes(8).toString('hex')+'.tmp');
+ fs.writeFileSync(temp,JSON.stringify(c,null,2)+'\n',{mode:0o600,flag:'wx'});
+ try{fs.renameSync(temp,configPath(c.home));}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}
+}
+async function update(e){
+ const home=e.CMP_R9_HOME;
+ if(!home||!path.isAbsolute(home))fail('CMP_R9_HOME required');
+ const c=load(home,false),next=updatePlan(c,e);
+ if(!fs.existsSync(path.join(ROOT,'node_modules','prisma','build','index.js'))||!fs.existsSync(path.join(next.frontend,'node_modules','vite','bin','vite.js')))fail('Run npm ci in both candidate checkouts first');
+ const lock=path.join(c.home,'update.lock');
+ const handle=fs.openSync(lock,'wx',0o600);
+ const stamp=new Date().toISOString().replace(/[^0-9]/g,'')+'-'+crypto.randomBytes(4).toString('hex');
+ let blocked=false;
+ try{
+  await portFree(3000);await portFree(5173);
+  // Check the old installed source and live SQL contract before backup. Never use production.
+  runNode(e.CMP_R10_OLD_BACKEND,'scripts/install/cmp-clean-install.cjs',['doctor'],{...runtimeEnv(c),CMP_R9_HOME:c.home});
+  const previous=path.join(c.home,'pre-update-'+stamp+'.private.json');
+  fs.writeFileSync(previous,JSON.stringify(c,null,2)+'\n',{mode:0o600,flag:'wx'});
+  atomicConfig({...c,phase:'UPDATING'});blocked=true;
+  const master=await connect(sqlConfig(c.port,e.CMP_R9_SQL_ADMIN,e.CMP_R9_SQL_ADMIN_PASSWORD,'master'));
+  try{
+   const backup=await backupInitial(master,c,'pre-update-storage-'+stamp);
+   fs.writeFileSync(path.join(c.home,'pre-update-backup-'+stamp+'.private.json'),JSON.stringify(backup,null,2)+'\n',{mode:0o600,flag:'wx'});
+  }finally{await master.close();}
+  const env=runtimeEnv(next);
+  runNode(ROOT,'node_modules/prisma/build/index.js',['generate'],env);
+  runNode(ROOT,'scripts/database-schema-contract-patch36c1.cjs',[],env);
+  runNode(ROOT,'node_modules/@nestjs/cli/bin/nest.js',['build'],env);
+  runNode(ROOT,'scripts/copy-report-assets.cjs',[],env);
+  runNode(next.frontend,'node_modules/vite/bin/vite.js',['build','--config','vite.ctic.config.ts'],frontendEnv());
+  await launch(next,e.CMP_R9_ADMIN_PASSWORD);
+  const receipt={status:'UPDATE_PASS',database:DB,previous_backend:c.backendSha,previous_frontend:c.frontendSha,backend_sha:next.backendSha,frontend_sha:next.frontendSha,backup_verified:true,login_verified:true,migrations_applied:false};
+  fs.writeFileSync(path.join(c.home,'update-'+stamp+'.json'),JSON.stringify(receipt,null,2)+'\n',{flag:'wx'});
+  atomicConfig({...next,phase:'READY'});blocked=false;
+  console.log(JSON.stringify(receipt));
+ }finally{
+  fs.closeSync(handle);
+  if(!blocked)fs.unlinkSync(lock);
+  else console.error('UPDATE BLOCKED: installation intentionally remains UPDATING. Retain backup and old checkouts; authorized operator must inspect before recovery. Do not rerun setup.');
+ }
+}
 async function main(){
  const command=process.argv[2];
  if(command==='setup')return setup(process.env);
+ if(command==='update')return update(process.env);
  if(!['start','doctor','backup'].includes(command)||process.env.NODE_ENV==='production')fail('Use setup, start, doctor, or backup in local UAT only');
  const home=process.env.CMP_R9_HOME;
  if(!home||!path.isAbsolute(home))fail('CMP_R9_HOME required');
@@ -236,4 +300,4 @@ async function main(){
  console.log('DOCTOR_PASS: exact installed SHAs, storage marker and SQL schema/migration contract verified.');
 }
 if(require.main===module)main().catch(e=>{console.error('CMP R9 BLOCKED: '+String(e.message).replace(/sqlserver:\/\/[^\r\n]+/gi,'[redacted]').replace(/[a-f0-9]{48}Aa1!/g,'[redacted]'));process.exitCode=1;});
-module.exports={safeInputs,outside,runtimeEnv,frontendEnv,sqlConfig};
+module.exports={safeInputs,outside,runtimeEnv,frontendEnv,sqlConfig,updatePlan};

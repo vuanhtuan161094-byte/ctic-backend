@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: ae3a5fd59b9cbfe860278f00c60060b8b37c088a
+          ref: 7c5c6f28bc139ecd911674a2cff2891351a94bdb
           path: frontend
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -89,10 +89,10 @@ jobs:
       - name: Parse PowerShell clean installer and verify entrypoints
         shell: powershell
         run: |
-          foreach($script in @('scripts/install/CMP-CLEAN-INSTALL.ps1','scripts/install/CMP-RESTORE-DRILL.ps1')){
+          foreach($script in @('scripts/install/CMP-CLEAN-INSTALL.ps1','scripts/install/CMP-RESTORE-DRILL.ps1','scripts/install/CMP-MASTER-DATA.ps1')){
             $tokens=$null; $errors=$null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script).Path,[ref]$tokens,[ref]$errors)
             if($errors.Count){$errors | Format-List;throw 'PowerShell parser failure'}
           }
-          foreach($f in @('CMP_SETUP.cmd','CMP_START.cmd','CMP_DOCTOR.cmd','CMP_BACKUP.cmd','CMP_RESTORE.cmd')){if(-not(Test-Path $f)){throw "Missing $f"}}
+          foreach($f in @('CMP_SETUP.cmd','CMP_START.cmd','CMP_DOCTOR.cmd','CMP_BACKUP.cmd','CMP_RESTORE.cmd','CMP_UPDATE.cmd','CMP_MASTER_DATA.cmd')){if(-not(Test-Path $f)){throw "Missing $f"}}
           Write-Host 'PASS Windows launcher syntax and entrypoints (not SQL runtime)'

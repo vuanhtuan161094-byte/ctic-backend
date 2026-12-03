@@ -17,3 +17,13 @@ test('runtime env is loopback only and never receives migration password',()=>{
  assert.match(e.DATABASE_URL,/database=CTIC_Certification_P09_test;/);
  const fe=frontendEnv();assert.equal(fe.DATABASE_URL,undefined);assert.equal(fe.JWT_SECRET,undefined);
 });
+
+test('update refuses production, missing approval, and in-place checkouts',()=>{
+ const {updatePlan}=require('./cmp-clean-install.cjs');
+ const c={home,frontend:os.tmpdir()};
+ assert.throws(()=>updatePlan(c,{NODE_ENV:'production'}),/authorization/);
+ assert.throws(()=>updatePlan(c,{}),/authorization/);
+ assert.throws(()=>updatePlan(c,{CMP_R9_CONFIRM:'UPDATE_LOCAL_P09_TEST_ONLY'}),/credentials/);
+ const e={CMP_R9_CONFIRM:'UPDATE_LOCAL_P09_TEST_ONLY',CMP_R9_SQL_ADMIN:'sa',CMP_R9_SQL_ADMIN_PASSWORD:'secret',CMP_R9_ADMIN_PASSWORD:'secret',CMP_R10_OLD_BACKEND:os.tmpdir(),CMP_R9_FRONTEND_REPO:os.tmpdir()};
+ assert.throws(()=>updatePlan(c,e),/separate source checkouts/);
+});

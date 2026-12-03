@@ -24,15 +24,20 @@ jobs:
           npm audit --json > audit-all.json
           all=$?
           set -e
-          node -e 'for(const f of ["audit-runtime.json","audit-all.json"]){const a=require("./"+f);console.log(f,JSON.stringify(a.metadata?.vulnerabilities??a.error??{}));for(const [name,v] of Object.entries(a.vulnerabilities??{}))console.log(name,v.severity,JSON.stringify(v.fixAvailable));if(!a.metadata)process.exitCode=1}'
+          node -e 'for(const f of ["audit-runtime.json","audit-all.json"]){const a=require("./"+f);console.log(f,JSON.stringify(a.metadata?.vulnerabilities??a.error??{}));for(const [name,v] of Object.entries(a.vulnerabilities??{}))console.log(name,v.severity,JSON.stringify({fix:v.fixAvailable,range:v.range,via:v.via,nodes:v.nodes}));if(!a.metadata)process.exitCode=1}'
           test "$runtime" = 0 && test "$all" = 0
       - name: Produce reviewed non-forced remediation candidate
         if: failure()
         shell: bash
         run: |
           set -e
-          node -e 'const fs=require("fs"),p=require("./package.json");p.overrides=p.overrides||{};p.dependencies.multer="2.5.0";p.overrides["@nestjs/platform-express"]={...(p.overrides["@nestjs/platform-express"]||{}),multer:"2.5.0"};p.overrides["@prisma/config"]={...(p.overrides["@prisma/config"]||{}),effect:"3.22.1"};p.overrides["brace-expansion@1.x"]="1.1.20";fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
-          npm install --package-lock-only --ignore-scripts --no-audit
+          # Candidate only; no forced upgrades or repository writeback.
+          set +e
+          npm audit fix --package-lock-only --ignore-scripts > audit-fix.log 2>&1
+          fix_status=$?
+          npm view cross-spawn versions --json > cross-spawn-versions.json
+          set -e
+          echo "Non-forced candidate exit: $fix_status"
           set +e
           npm audit --omit=dev --json > audit-candidate-runtime.json
           npm audit --json > audit-candidate-all.json
@@ -47,5 +52,7 @@ jobs:
           name: dependency-audit
           path: |
             audit-*.json
+            audit-fix.log
+            cross-spawn-versions.json
             dependency-candidate.patch
           retention-days: 7
