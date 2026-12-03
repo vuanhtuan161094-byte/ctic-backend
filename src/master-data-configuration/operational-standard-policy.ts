@@ -29,7 +29,7 @@ export function operationalStandardDate() {
  * (controlled checklist, competence, capability and transition rules) is approved.
  * No calendar-based automatic activation. */
 export function isPendingTransitionEdition(value: string) {
-    return /(?:ISO\s*)?(?:9001|14001)\s*:\s*2026\b/i.test(value.trim());
+    return /(?:9001|14001)/i.test(value) && /2026/.test(value);
 }
 
 export function operationalStandardWhere(at = operationalStandardDate()) {

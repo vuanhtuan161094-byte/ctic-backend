@@ -6,6 +6,7 @@ import {
     Optional,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { isPendingTransitionEdition } from './operational-standard-policy';
 import { ORGANIZATION_FIELD_MANIFEST, organizationReadiness, readOrganizationTimezone, validateOrganizationProfile } from '../common/organization-runtime-settings';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -739,8 +740,9 @@ export class MasterDataConfigurationService {
         const schemeRows = schemes.map((scheme) => {
             const activeConfiguration = scheme.configurations[0] ?? null;
             const issues: string[] = [];
-            if (!scheme.standards.length) {
-                issues.push('Chưa có phiên bản tiêu chuẩn đang hiệu lực');
+            const operationalStandards = scheme.standards.filter(row => !isPendingTransitionEdition(`${row.standard_code ?? ''}:${row.edition ?? ''}`));
+            if (!operationalStandards.length) {
+                issues.push('Chưa có phiên bản tiêu chuẩn đang hiệu lực và được mở cho hồ sơ mới');
             }
             if (!activeConfiguration) {
                 issues.push('Chưa có phiên bản quy tắc ACTIVE');
@@ -749,7 +751,7 @@ export class MasterDataConfigurationService {
                 id: scheme.id,
                 code: scheme.code,
                 name: scheme.name,
-                active_standard_count: scheme.standards.length,
+                active_standard_count: operationalStandards.length,
                 active_configuration: activeConfiguration,
                 status: issues.length ? 'NEEDS_ATTENTION' : 'READY',
                 issues,

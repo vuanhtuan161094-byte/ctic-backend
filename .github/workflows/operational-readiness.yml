@@ -7,6 +7,9 @@ on:
       - 'scripts/install/industry-reference-candidate.cjs'
       - 'docs/uat/CMP_OPERATIONAL_READINESS.md'
       - '.github/workflows/operational-readiness.yml'
+      - 'src/master-data-configuration/operational-standard-policy*'
+      - 'src/master-data-configuration/standard-edition-lifecycle*'
+      - 'src/master-data-configuration/master-data-configuration.service.ts'
 permissions:
   contents: read
 jobs:
