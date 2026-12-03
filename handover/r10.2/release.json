@@ -1,21 +1,21 @@
 {
-  "release": "CTIC CMP R10.1 runtime / R10.2 handover",
+  "release": "CTIC CMP R10.2 Windows-compatible runtime / handover",
   "branch": "feature/ux-fix-batch01",
   "database": "CTIC_Certification_P09_test",
   "backend": {
     "repo": "vuanhtuan161094-byte/ctic-backend",
-    "sha": "bc3c98416f3124c9e2361450cd132412d2c7b2de",
+    "sha": "9c1eb69fe6f0213368b2da7ba8887801b9753f59",
     "runs": [
       {
-        "id": 47018091657,
+        "id": 47019784795,
         "name": "CMP Backend Quality"
       },
       {
-        "id": 47018091674,
+        "id": 47019784831,
         "name": "CMP Dependency Audit"
       },
       {
-        "id": 47018091690,
+        "id": 47019784806,
         "name": "CMP Clean SQL Install"
       }
     ]

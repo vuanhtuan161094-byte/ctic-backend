@@ -37,8 +37,8 @@ Assert-NoRedirect $privateHome
 function Has-Tool([string]$Name){return [bool](Get-Command $Name -ErrorAction SilentlyContinue)}
 function Get-NodeReady {
  if(-not(Has-Tool 'node.exe')){return $false}
- $v=& node.exe -p 'process.versions.node.split(".")[0]'
- return ($LASTEXITCODE -eq 0 -and "$v" -eq '24')
+ $v=& node.exe --version
+ return ($LASTEXITCODE -eq 0 -and "$v" -cmatch '^v24\.' -and (Has-Tool 'npm.cmd'))
 }
 function Test-SqlPort {
  $client=New-Object Net.Sockets.TcpClient
@@ -94,6 +94,7 @@ $report=[ordered]@{mode=$Mode;git=$gitReady;node24=$nodeReady;localSqlTcp=$sqlRe
 Write-Host ($report | ConvertTo-Json)
 if($Mode -eq 'Check'){
  Write-Host 'Read-only local check. SQL TCP is not proof of SQL authentication or database identity.'
+ $global:LASTEXITCODE=0
  return
 }
 if(-not $gitReady -or -not $nodeReady){throw 'Install Git and Node.js 24 LTS before continuing.'}

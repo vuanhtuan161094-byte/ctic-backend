@@ -1,6 +1,6 @@
 # CTIC CMP — R10.2 local handover
 
-This package downloads the R10.1 runtime exact SHA pair in release.json; the handover files are not a new runtime release. All six exact GitHub Actions push runs must report success before Prepare/Install. No automatic update to HEAD. No production, DEMO, old SQL restoration or existing directory overwrite.
+This package downloads the R10.2 Windows-compatible runtime exact SHA pair in release.json; the handover files are not a new runtime release. All six exact GitHub Actions push runs must report success before Prepare/Install. No automatic update to HEAD. No production, DEMO, old SQL restoration or existing directory overwrite.
 
 ## On Windows after deleting SQL
 
@@ -21,3 +21,7 @@ If PowerShell policy blocks a downloaded script, inspect the files, then unblock
 Save the local clean-install-receipt.json, record DOCTOR_PASS, browser login and optional Word/PDF render on the actual Windows machine. Keep private credentials and backup manifests private. Stop all writers before CMP_BACKUP.cmd. Restore only using CMP_RESTORE.cmd and a fresh independent restore-test target; never the installed DB. Existing R10 UPDATE accepts only same-schema changes with separate candidate checkouts and a verified backup. Windows parser/CI SQL rehearsal is not a test on your machine. No production authorization.
 
 The exact runtime gate records are in release.json. Handover files do not claim new runtime changes. If GitHub API is unavailable, rate limited, or any run is not successful, Prepare/Install stops. No bypass is supplied.
+
+## R10.2 acceptance note
+
+The R10.1 browser run completed successfully (162 first-pass, one flaky multi-IAF competency test passed on retry, nine configured skips). This is a disclosed P.08 follow-up, not a zero-flake claim. Windows PowerShell 5.1 native argument quoting in the original Node version probe was corrected to node --version. Runtime pin now includes this fix and requires its own exact backend audit/quality/SQL/Windows checks. Frontend source is unchanged. The handover workflow tests read-only preflight and actual exact-source preparation; it does not install SQL on a real Windows workstation.
