@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: f0d3ff4900227a96c72e617833494c652610d333
+          ref: 4ec0c86ea9193490607f578868ee7f67571e8720
           path: frontend
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -68,6 +68,13 @@ jobs:
           node scripts/install/cmp-clean-install.cjs doctor
           test -d "$CMP_R9_HOME/initial-storage-snapshot/storage/documents"
           CMP_R9_CONFIRM=BACKUP_LOCAL_P09_TEST_ONLY node scripts/install/cmp-clean-install.cjs backup
+          export CMP_R10_RESTORE_CONFIRM=RESTORE_LOCAL_DRILL_ONLY
+          export CMP_R10_RESTORE_DB=CTIC_Certification_P09_restore_test
+          export CMP_R10_RESTORE_FILE="$(node -p 'require(process.env.CMP_R9_HOME+"/initial-backup.private.json").sql_backup_path')"
+          export CMP_R10_RESTORE_SOURCE="$CMP_R9_HOME/initial-storage-snapshot"
+          export CMP_R10_RESTORE_TARGET="$RUNNER_TEMP/cmp-r10-restored"
+          node scripts/install/cmp-local-restore.cjs
+          if node scripts/install/cmp-local-restore.cjs; then echo 'Unexpected repeat restore'; exit 1; fi
           # A second setup must fail without touching the already initialized database.
           if node scripts/install/cmp-clean-install.cjs setup; then echo 'Unexpected repeat installation'; exit 1; fi
           node scripts/install/cmp-clean-install.cjs doctor
@@ -96,3 +103,102 @@ jobs:
           }
           foreach($f in @('CMP_SETUP.cmd','CMP_START.cmd','CMP_DOCTOR.cmd','CMP_BACKUP.cmd','CMP_RESTORE.cmd','CMP_UPDATE.cmd','CMP_MASTER_DATA.cmd')){if(-not(Test-Path $f)){throw "Missing $f"}}
           Write-Host 'PASS Windows launcher syntax and entrypoints (not SQL runtime)'
+
+
+  update-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: backend-new
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1a181bce83c44c4627f95d49111ac935b7e2eca5
+          path: backend-old
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: vuanhtuan161094-byte/ctic-frontend
+          ref: ae3a5fd59b9cbfe860278f00c60060b8b37c088a
+          path: frontend-old
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: vuanhtuan161094-byte/ctic-frontend
+          ref: 4ec0c86ea9193490607f578868ee7f67571e8720
+          path: frontend-new
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install four exact checkouts
+        run: |
+          for d in backend-old frontend-old backend-new frontend-new; do npm --prefix "$d" ci; done
+      - name: Create disposable SQL Server
+        shell: bash
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 24)Aa1!"
+          echo "::add-mask::$password"
+          echo "CMP_R9_SQL_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          docker run -d --name cmp-r10-sql -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e "MSSQL_SA_PASSWORD=$password" -p 127.0.0.1:1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+          for i in $(seq 1 60); do
+            if docker exec cmp-r10-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q "SELECT 1" >/dev/null 2>&1; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Install R9, update pinned pair, verify preserved data and master data plan
+        shell: bash
+        env:
+          CMP_R9_SQL_ADMIN: sa
+          CMP_R9_ADMIN_USERNAME: cleanadmin
+          CMP_R9_ADMIN_EMAIL: cleanadmin@example.invalid
+          CMP_R9_ADMIN_NAME: Clean install test
+        run: |
+          set -euo pipefail
+          export CMP_R9_ADMIN_PASSWORD="$(openssl rand -hex 24)Aa1!"
+          echo "::add-mask::$CMP_R9_ADMIN_PASSWORD"
+          export CMP_R9_HOME="$RUNNER_TEMP/cmp-r10-private"
+          export CMP_R9_FRONTEND_REPO="$GITHUB_WORKSPACE/frontend-old"
+          mkdir -m 700 "$CMP_R9_HOME"
+          CMP_R9_CONFIRM=CREATE_NEW_LOCAL_P09_TEST_ONLY node backend-old/scripts/install/cmp-clean-install.cjs setup
+          printf 'R9 storage sentinel\n' > "$CMP_R9_HOME/CTIC_Certification_P09_test/documents/r10-ci-sentinel.txt"
+          export CMP_R10_OLD_BACKEND="$GITHUB_WORKSPACE/backend-old"
+          export CMP_R9_FRONTEND_REPO="$GITHUB_WORKSPACE/frontend-new"
+          export CMP_R10_BACKEND_SHA="$(git -C backend-new rev-parse HEAD)"
+          export CMP_R10_FRONTEND_SHA="$(git -C frontend-new rev-parse HEAD)"
+          CMP_R9_CONFIRM=UPDATE_LOCAL_P09_TEST_ONLY node backend-new/scripts/install/cmp-clean-install.cjs update
+          node backend-new/scripts/install/cmp-clean-install.cjs doctor
+          grep -Fx 'R9 storage sentinel' "$CMP_R9_HOME/CTIC_Certification_P09_test/documents/r10-ci-sentinel.txt"
+          if node backend-old/scripts/install/cmp-clean-install.cjs doctor; then echo 'Unexpected old-source start eligibility'; exit 1; fi
+          if CMP_R9_CONFIRM=UPDATE_LOCAL_P09_TEST_ONLY node backend-new/scripts/install/cmp-clean-install.cjs update; then echo 'Unexpected repeat update'; exit 1; fi
+          node backend-new/scripts/install/cmp-clean-install.cjs start > "$RUNNER_TEMP/cmp-r10-app.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 90); do if curl -fsS http://127.0.0.1:3000/health >/dev/null; then break; fi; sleep 1; done
+          export CMP_R10_MASTER_CONFIRM=LOCAL_P09_MASTER_ONLY
+          export CMP_R10_MASTER_USER=cleanadmin
+          export CMP_R10_MASTER_PASSWORD="$CMP_R9_ADMIN_PASSWORD"
+          node backend-new/scripts/install/cmp-master-data.cjs
+          test -n "$(find "$CMP_R9_HOME" -name readiness.json -print -quit)"
+          # Disposable validation fixture only, no operational import or publication.
+          printf 'iaf_code,iaf_name,description\n01,CI validation only,Not approved master data\n' > "$RUNNER_TEMP/preview.csv"
+          export CMP_R10_MASTER_MODE=Preview
+          export CMP_R10_MASTER_TYPE=IAF_SCOPE
+          export CMP_R10_MASTER_FILE="$RUNNER_TEMP/preview.csv"
+          export CMP_R10_MASTER_SHA="$(sha256sum "$CMP_R10_MASTER_FILE" | cut -d' ' -f1)"
+          export CMP_R10_MASTER_SOURCE=CI-FIXTURE-NOT-APPROVED
+          node backend-new/scripts/install/cmp-master-data.cjs
+          test -n "$(find "$CMP_R9_HOME" -name preview-receipt.json -print -quit)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r10-update-receipt
+          path: |
+            ${{ runner.temp }}/cmp-r10-private/update-*.json
+          if-no-files-found: ignore
+          retention-days: 7

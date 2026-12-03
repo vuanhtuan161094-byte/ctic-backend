@@ -13,3 +13,10 @@ Start the local installed release; run CMP_MASTER_DATA.cmd -Mode Plan for curren
 ## Security
 
 Audit keeps failing on unresolved findings. The CI workflow now emits advisory ranges and provenance, and generates a non-forced candidate patch without writeback. Review exact advisory and lockfile, rerun dependency, quality and clean-install/browser gates before acceptance. This commit does not claim remediation.
+
+
+## R10 paired backup and restore drill
+
+New R10 backups include a storage-tree SHA-256 and SQL BackupSetGUID. CMP_RESTORE.cmd accepts the paired SQL file and snapshot root; the SQL path is interpreted by the local SQL instance. Restores only a new named P09 restore_test/dr_test DB and new storage directory, verifies SQL checksum/header, exact backup pairing, DBCC CHECKDB, physical storage digest and counts. No REPLACE, no DROP. R9 snapshots lack the new paired manifest; do not restore them through the R10 wrapper. Take a new R10 backup first. The restore drill is not a production disaster-recovery certification or application smoke in the restored database.
+
+CI includes a disposable SQL restore and old-to-new same-schema update rehearsal, plus local API bootstrap plan/preview. Check the exact run result; Windows runtime and owner-controlled real data remain separate.

@@ -24,3 +24,18 @@ test('API token must be signed by the installed local release',()=>{
  assert.throws(()=>assertInstalledToken(token,'b'.repeat(64)),/not signed/);
  assert.throws(()=>assertInstalledToken('bad',secret),/Invalid/);
 });
+
+test('storage digest detects modified files and rejects redirected entries',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cmp-storage-test-'));
+ try{
+  const {storageTree}=require('./cmp-storage-snapshot.cjs');
+  fs.mkdirSync(path.join(dir,'docs'));fs.writeFileSync(path.join(dir,'docs','test.txt'),'first');
+  const hash=storageTree(dir);
+  fs.writeFileSync(path.join(dir,'docs','test.txt'),'second');
+  assert.notEqual(storageTree(dir),hash);
+  if(process.platform!=='win32'){
+   fs.symlinkSync(path.join(dir,'docs','test.txt'),path.join(dir,'redirect'));
+   assert.throws(()=>storageTree(dir),/Redirected/);
+  }
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

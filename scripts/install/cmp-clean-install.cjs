@@ -4,6 +4,7 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {spawn,spawnSync,execFileSync}=require('node:child_process');
 const {createRequire}=require('node:module');
+const {storageTree}=require('./cmp-storage-snapshot.cjs');
 const ROOT=path.resolve(__dirname,'../..');
 const DB='CTIC_Certification_P09_test';
 const BRANCH='feature/ux-fix-batch01';
@@ -167,10 +168,16 @@ async function backupInitial(master,c,snapshotName='initial-storage-snapshot'){
  const file=folder.replace(/[\\/]+$/,'')+(folder.includes('\\')?'\\':'/')+DB+'_R9_'+crypto.randomBytes(8).toString('hex')+'.bak';
  await master.request().input('file',driver().NVarChar(4000),file).query('BACKUP DATABASE ['+DB+'] TO DISK=@file WITH COPY_ONLY, CHECKSUM');
  await master.request().input('file',driver().NVarChar(4000),file).query('RESTORE VERIFYONLY FROM DISK=@file WITH CHECKSUM');
- const snapshot=path.join(c.home,snapshotName);
+ const header=(await master.request().input('file',driver().NVarChar(4000),file).query('RESTORE HEADERONLY FROM DISK=@file')).recordset;
+ if(header.length!==1||header[0].DatabaseName!==DB||!header[0].BackupSetGUID)fail('SQL backup header identity mismatch');
+ const snapshot=path.join(c.home,snapshotName),before=storageTree(c.storage);
  fs.mkdirSync(snapshot);
  fs.cpSync(c.storage,path.join(snapshot,'storage'),{recursive:true,errorOnExist:true,force:false});
- return {sql_backup_verified:true,sql_backup_path:file,storage_snapshot:snapshot};
+ const tree=storageTree(path.join(snapshot,'storage'));
+ if(before!==tree||storageTree(c.storage)!==tree)fail('Storage snapshot changed during backup');
+ const evidence={database:DB,backup_set_guid:String(header[0].BackupSetGUID).toLowerCase(),storage_sha256:tree};
+ fs.writeFileSync(path.join(snapshot,'storage-manifest.json'),JSON.stringify(evidence,null,2)+'\n',{flag:'wx',mode:0o600});
+ return {sql_backup_verified:true,sql_backup_path:file,storage_snapshot:snapshot,...evidence};
 }
 function load(home,checkouts=true){
  const c=JSON.parse(fs.readFileSync(configPath(home),'utf8'));
@@ -300,4 +307,4 @@ async function main(){
  console.log('DOCTOR_PASS: exact installed SHAs, storage marker and SQL schema/migration contract verified.');
 }
 if(require.main===module)main().catch(e=>{console.error('CMP R9 BLOCKED: '+String(e.message).replace(/sqlserver:\/\/[^\r\n]+/gi,'[redacted]').replace(/[a-f0-9]{48}Aa1!/g,'[redacted]'));process.exitCode=1;});
-module.exports={safeInputs,outside,runtimeEnv,frontendEnv,sqlConfig,updatePlan};
+module.exports={safeInputs,outside,runtimeEnv,frontendEnv,sqlConfig,updatePlan,driver,connect,identity};

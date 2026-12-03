@@ -7,19 +7,21 @@ param([int]$SqlPort=1433,
  [string]$SqlUsername='sa')
 $ErrorActionPreference='Stop'
 if($env:NODE_ENV -eq 'production'){throw 'Production context prohibited.'}
-if($SqlPort -lt 1 -or $SqlPort -gt 65535){throw 'Invalid SQL port.'}
-if($RestoreDatabaseName -cnotmatch '^CTIC_Certification_P09_(restore_test|dr_test)$'){throw 'Use a new isolated CTIC P09 restore_test or dr_test database.'}
-$source=[IO.Path]::GetFullPath($StorageBackupRoot)
-$destination=[IO.Path]::GetFullPath($StorageRestoreRoot)
-if(-not(Test-Path -LiteralPath $BackupFile -PathType Leaf)){throw 'SQL backup file missing.'}
-if(-not(Test-Path -LiteralPath (Join-Path $source 'storage') -PathType Container)){throw 'Storage snapshot data missing.'}
-if($destination.TrimEnd('\','/').Equals($source.TrimEnd('\','/'),[StringComparison]::OrdinalIgnoreCase) -or $destination.StartsWith($source.TrimEnd('\','/')+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Destination must be outside backup snapshot.'}
-if($source.StartsWith($destination.TrimEnd('\','/')+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Destination must not be a parent of backup snapshot.'}
-$marker=Join-Path $source 'storage\.cmp-staging-only'
-if(-not(Test-Path -LiteralPath $marker -PathType Leaf) -or (Get-Content -LiteralPath $marker -Raw).Trim() -cne 'CTIC_Certification_P09_test'){throw 'Backup must be from the isolated P09 test installation.'}
-foreach($item in @($source,$destination,(Split-Path -Parent $destination))){
- if((Test-Path -LiteralPath $item) -and ((Get-Item -LiteralPath $item -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Redirected restore paths are prohibited.'}
+if((Read-Host 'Type RESTORE_LOCAL_DRILL_ONLY; no existing DB or storage will be overwritten') -cne 'RESTORE_LOCAL_DRILL_ONLY'){throw 'Cancelled.'}
+$secure=Read-Host "SQL restore operator password" -AsSecureString
+$ptr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try{
+ $env:CMP_R10_RESTORE_CONFIRM='RESTORE_LOCAL_DRILL_ONLY'
+ $env:CMP_R9_SQL_PORT=[string]$SqlPort
+ $env:CMP_R9_SQL_ADMIN=$SqlUsername
+ $env:CMP_R9_SQL_ADMIN_PASSWORD=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+ $env:CMP_R10_RESTORE_FILE=$BackupFile
+ $env:CMP_R10_RESTORE_SOURCE=[IO.Path]::GetFullPath($StorageBackupRoot)
+ $env:CMP_R10_RESTORE_TARGET=[IO.Path]::GetFullPath($StorageRestoreRoot)
+ $env:CMP_R10_RESTORE_DB=$RestoreDatabaseName
+ & node (Join-Path $PSScriptRoot 'cmp-local-restore.cjs')
+ if($LASTEXITCODE -ne 0){throw 'Isolated restore drill blocked.'}
+}finally{
+ [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr);$secure.Dispose()
+ foreach($name in @('CMP_R10_RESTORE_CONFIRM','CMP_R9_SQL_PORT','CMP_R9_SQL_ADMIN','CMP_R9_SQL_ADMIN_PASSWORD','CMP_R10_RESTORE_FILE','CMP_R10_RESTORE_SOURCE','CMP_R10_RESTORE_TARGET','CMP_R10_RESTORE_DB')){Remove-Item "Env:$name" -ErrorAction SilentlyContinue}
 }
-if((Test-Path -LiteralPath $destination) -and ((-not(Test-Path -LiteralPath $destination -PathType Container)) -or (Get-ChildItem -LiteralPath $destination -Force | Select-Object -First 1))){throw 'Restore storage target must be new or empty.'}
-if((Read-Host 'Type RESTORE_LOCAL_DRILL_ONLY (no existing database will be overwritten)') -cne 'RESTORE_LOCAL_DRILL_ONLY'){throw 'Cancelled.'}
-& (Join-Path $PSScriptRoot '..\production\restore-drill.ps1') -ServerInstance "127.0.0.1,$SqlPort" -BackupFile $BackupFile -RestoreDatabaseName $RestoreDatabaseName -StorageBackupRoot $StorageBackupRoot -StorageRestoreRoot $StorageRestoreRoot -SqlUsername $SqlUsername -TrustServerCertificate
