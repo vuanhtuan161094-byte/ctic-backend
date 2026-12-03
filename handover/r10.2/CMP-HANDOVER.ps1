@@ -14,11 +14,26 @@ foreach($item in @($release.backend,$release.frontend)){
  if($item.sha -cnotmatch '^[a-f0-9]{40}$' -or @($item.runs).Count -ne 3){throw 'Invalid SHA or run list.'}
 }
 $root=[IO.Path]::GetFullPath($SourceRoot).TrimEnd('\','/')
-$home=[IO.Path]::GetFullPath($InstallHome).TrimEnd('\','/')
+$privateHome=[IO.Path]::GetFullPath($InstallHome).TrimEnd('\','/')
+if($root -cnotmatch '^[A-Za-z]:\\.+' -or $privateHome -cnotmatch '^[A-Za-z]:\\.+'){throw 'Use local absolute non-root paths.'}
 function Is-Within([string]$Child,[string]$Parent){
  return $Child.Equals($Parent,[StringComparison]::OrdinalIgnoreCase) -or $Child.StartsWith($Parent+'\',[StringComparison]::OrdinalIgnoreCase)
 }
-if(-not $root -or -not $home -or (Is-Within $root $home) -or (Is-Within $home $root)){throw 'Source root and private install home must be separate.'}
+if(-not $root -or -not $privateHome -or (Is-Within $root $privateHome) -or (Is-Within $privateHome $root)){throw 'Source root and private install home must be separate.'}
+function Assert-NoRedirect([string]$Dir){
+ $cursor=$Dir
+ while($cursor){
+  if(Test-Path -LiteralPath $cursor){
+   $item=Get-Item -LiteralPath $cursor -Force
+   if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Redirected paths are prohibited.'}
+  }
+  $parentDir=Split-Path -Parent $cursor
+  if(-not $parentDir -or $parentDir -eq $cursor){break}
+  $cursor=$parentDir
+ }
+}
+Assert-NoRedirect $root
+Assert-NoRedirect $privateHome
 function Has-Tool([string]$Name){return [bool](Get-Command $Name -ErrorAction SilentlyContinue)}
 function Get-NodeReady {
  if(-not(Has-Tool 'node.exe')){return $false}
@@ -49,6 +64,7 @@ function Run-Git([string[]]$GitArgs){
  if($LASTEXITCODE -ne 0){throw 'Git operation failed; do not reuse partial checkout.'}
 }
 function Assert-Checkout([string]$Dir,$Item){
+ Assert-NoRedirect $Dir
  if(-not(Test-Path -LiteralPath $Dir -PathType Container)){throw 'Checkout missing.'}
  $head=& git.exe -C $Dir rev-parse HEAD
  if($LASTEXITCODE -ne 0 -or "$head" -cne $Item.sha){throw 'Checkout SHA mismatch.'}
@@ -74,7 +90,7 @@ function Get-Checkout([string]$Dir,$Item){
 $gitReady=Has-Tool 'git.exe'
 $nodeReady=Get-NodeReady
 $sqlReady=Test-SqlPort
-$report=[ordered]@{mode=$Mode;git=$gitReady;node24=$nodeReady;localSqlTcp=$sqlReady;sqlPort=$SqlPort;sourceRoot=$root;installHome=$home;installHomeExists=(Test-Path -LiteralPath $home);libreOfficeDetected=((Has-Tool 'soffice.exe') -or (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'LibreOffice\program\soffice.exe')))}
+$report=[ordered]@{mode=$Mode;git=$gitReady;node24=$nodeReady;localSqlTcp=$sqlReady;sqlPort=$SqlPort;sourceRoot=$root;installHome=$privateHome;installHomeExists=(Test-Path -LiteralPath $privateHome);libreOfficeDetected=((Has-Tool 'soffice.exe') -or (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'LibreOffice\program\soffice.exe')))}
 Write-Host ($report | ConvertTo-Json)
 if($Mode -eq 'Check'){
  Write-Host 'Read-only local check. SQL TCP is not proof of SQL authentication or database identity.'
@@ -86,7 +102,7 @@ $backend=Join-Path $root 'ctic-backend'
 $frontend=Join-Path $root 'ctic-frontend'
 if($Mode -eq 'Prepare'){
  if(Test-Path -LiteralPath $root){throw 'Choose a new source root. No existing directory will be overwritten.'}
- if(Test-Path -LiteralPath $home){throw 'Existing install home detected; clean installation is not authorized.'}
+ if(Test-Path -LiteralPath $privateHome){throw 'Existing install home detected; clean installation is not authorized.'}
  if((Read-Host 'Type PREPARE_R10_LOCAL_ONLY to download the exact tested source pair') -cne 'PREPARE_R10_LOCAL_ONLY'){throw 'Cancelled.'}
  New-Item -ItemType Directory -Path $root | Out-Null
  Get-Checkout $backend $release.backend
@@ -95,13 +111,13 @@ if($Mode -eq 'Prepare'){
  return
 }
 if(-not $sqlReady){throw 'Local SQL TCP unavailable. Install/configure SQL Server Express or Developer first.'}
-if(Test-Path -LiteralPath $home){throw 'Existing installation home detected. Never rerun clean setup into it.'}
+if(Test-Path -LiteralPath $privateHome){throw 'Existing installation home detected. Never rerun clean setup into it.'}
 Assert-Checkout $backend $release.backend
 Assert-Checkout $frontend $release.frontend
 $setup=Join-Path $backend 'scripts\install\CMP-CLEAN-INSTALL.ps1'
-& powershell.exe -NoProfile -File $setup -Mode Setup -FrontendPath $frontend -SqlPort $SqlPort -InstallHome $home
+& powershell.exe -NoProfile -File $setup -Mode Setup -FrontendPath $frontend -SqlPort $SqlPort -InstallHome $privateHome
 if($LASTEXITCODE -ne 0){throw 'Setup failed. Preserve all partial state for DBA inspection; never repeat setup blindly.'}
-$receiptPath=Join-Path $home 'clean-install-receipt.json'
+$receiptPath=Join-Path $privateHome 'clean-install-receipt.json'
 if(-not(Test-Path -LiteralPath $receiptPath -PathType Leaf)){throw 'Setup did not produce a receipt.'}
 $receipt=Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
 if($receipt.status -cne 'CLEAN_INSTALL_PASS' -or $receipt.backend_sha -cne $release.backend.sha -or $receipt.frontend_sha -cne $release.frontend.sha){throw 'Install receipt mismatch.'}

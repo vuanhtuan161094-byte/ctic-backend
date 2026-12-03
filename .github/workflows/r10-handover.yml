@@ -31,9 +31,9 @@ jobs:
         run: |
           $dir=Resolve-Path 'handover/r10.2'
           $root=Join-Path $env:RUNNER_TEMP 'r10-handover-source'
-          $home=Join-Path $env:RUNNER_TEMP 'r10-handover-private'
-          & (Join-Path $dir 'CMP-HANDOVER.ps1') -Mode Check -SourceRoot $root -InstallHome $home
-          if((Test-Path $root) -or (Test-Path $home)){throw 'Check mutated filesystem'}
+          $privateHome=Join-Path $env:RUNNER_TEMP 'r10-handover-private'
+          & (Join-Path $dir 'CMP-HANDOVER.ps1') -Mode Check -SourceRoot $root -InstallHome $privateHome
+          if((Test-Path $root) -or (Test-Path $privateHome)){throw 'Check mutated filesystem'}
           $blocked=$false
           try{& (Join-Path $dir 'CMP-HANDOVER.ps1') -Mode Check -SourceRoot $root -InstallHome (Join-Path $root 'private')}catch{$blocked=$true}
           if(-not $blocked){throw 'Overlapping paths not blocked'}
