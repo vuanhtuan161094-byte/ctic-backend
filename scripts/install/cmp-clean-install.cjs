@@ -47,14 +47,14 @@ function sqlConfig(port,user,password,database){return {server:'127.0.0.1',port,
 function url(c,user,password){return 'sqlserver://127.0.0.1:'+c.port+';database='+DB+';schema=dbo;user='+user+';password={'+password+'};encrypt=true;trustServerCertificate=true';}
 function runtimeEnv(c){
  const e={...process.env};
- for(const k of Object.keys(e))if(/^(CMP_R9_SQL_ADMIN|CMP_R9_ADMIN_PASSWORD|MIGRATION_DATABASE_URL|CMP_DEMO_ADMIN_BOOTSTRAP|CMP_P08_QMR_USER_IDS|CMP_P08_F10_APPROVER_IDS|CMP_P08_ENFORCE_F10|ALLOW_RUNTIME_MIGRATION_CREDENTIALS)/i.test(k))delete e[k];
+ for(const k of Object.keys(e))if(/^(CMP_R9_SQL_ADMIN|CMP_R9_ADMIN_PASSWORD|CMP_R10_|MIGRATION_DATABASE_URL|CMP_DEMO_ADMIN_BOOTSTRAP|CMP_P08_QMR_USER_IDS|CMP_P08_F10_APPROVER_IDS|CMP_P08_ENFORCE_F10|ALLOW_RUNTIME_MIGRATION_CREDENTIALS)/i.test(k))delete e[k];
  return {...e,NODE_ENV:'development',HOST:'127.0.0.1',PORT:'3000',DATABASE_URL:url(c,c.runtimeUser,c.runtimePassword),STORAGE_ROOT:c.storage,JWT_SECRET:c.jwt,
   PUBLIC_REGISTRATION_ENABLED:'false',CMP_DEMO_ADMIN_BOOTSTRAP_ENABLED:'false',CORS_ALLOW_PRIVATE_NETWORK:'false',CORS_ORIGINS:'http://127.0.0.1:5173',
   PUBLIC_BASE_URL:'http://127.0.0.1:3000',FRONTEND_BASE_URL:'http://127.0.0.1:5173',CERTIFICATION_BODY_SHORT_NAME:'CTIC',SWAGGER_ENABLED:'false'};
 }
 function frontendEnv(){
  const e={...process.env};
- for(const k of Object.keys(e))if(/^(CMP_R9_|DATABASE_URL|MIGRATION_DATABASE_URL|JWT_SECRET|VITE_)/i.test(k))delete e[k];
+ for(const k of Object.keys(e))if(/^(CMP_R9_|CMP_R10_|DATABASE_URL|MIGRATION_DATABASE_URL|JWT_SECRET|VITE_)/i.test(k))delete e[k];
  return {...e,NODE_ENV:'development',VITE_API_BASE_URL:'http://127.0.0.1:3000',VITE_PUBLIC_API_BASE_URL:'http://127.0.0.1:3000',VITE_BRAND_SHORT_NAME:'CTIC',VITE_DOCUMENT_CODE_PREFIX:'CTIC'};
 }
 function runNode(dir,relative,args,env){

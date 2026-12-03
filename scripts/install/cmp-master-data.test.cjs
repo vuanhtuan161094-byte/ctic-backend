@@ -1,0 +1,26 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const crypto=require('node:crypto');
+const fs=require('node:fs');
+const path=require('node:path');
+const os=require('node:os');
+const {previewFile,digest,assertInstalledToken}=require('./cmp-master-data.cjs');
+test('approved CSV hash required; no altered source',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cmp-master-test-'));
+ try{
+  const file=path.join(dir,'source.csv');
+  fs.writeFileSync(file,'code,name\n');
+  const hash=digest(fs.readFileSync(file));
+  assert.equal(previewFile(file,hash).toString(),'code,name\n');
+  assert.throws(()=>previewFile(file,'0'.repeat(64)),/mismatch/);
+  assert.throws(()=>previewFile(file,''),/required/);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('API token must be signed by the installed local release',()=>{
+ const secret='a'.repeat(64);
+ const body=Buffer.from(JSON.stringify({alg:'HS256'})).toString('base64url')+'.'+Buffer.from('{}').toString('base64url');
+ const token=body+'.'+crypto.createHmac('sha256',secret).update(body).digest('base64url');
+ assert.doesNotThrow(()=>assertInstalledToken(token,secret));
+ assert.throws(()=>assertInstalledToken(token,'b'.repeat(64)),/not signed/);
+ assert.throws(()=>assertInstalledToken('bad',secret),/Invalid/);
+});

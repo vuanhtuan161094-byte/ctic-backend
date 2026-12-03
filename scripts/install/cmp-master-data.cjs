@@ -14,6 +14,17 @@ function previewFile(file,expected){
  if(digest(bytes)!==expected)fail('Source SHA-256 mismatch');
  return bytes;
 }
+function assertInstalledToken(token,secret){
+ if(typeof token!=='string'||typeof secret!=='string'||secret.length<32)fail('Invalid installed token identity');
+ const parts=token.split('.');
+ if(parts.length!==3)fail('Invalid installed token identity');
+ let header;
+ try{header=JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8'));}catch{fail('Invalid installed token identity');}
+ if(header.alg!=='HS256')fail('Unexpected installed token algorithm');
+ const actual=Buffer.from(parts[2],'base64url');
+ const expected=crypto.createHmac('sha256',secret).update(parts[0]+'.'+parts[1]).digest();
+ if(actual.length!==expected.length||!crypto.timingSafeEqual(actual,expected))fail('Local API is not signed by the installed release; stop other CMP servers');
+}
 async function json(url,options={}){
  const response=await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(90000)});
  if(!response.ok)fail('API refused '+new URL(url).pathname+' (HTTP '+response.status+'); inspect authorized UI');
@@ -28,10 +39,11 @@ async function main(e){
  if(c.db!=='CTIC_Certification_P09_test'||c.phase!=='READY'||path.resolve(home)!==c.home)fail('Isolated READY installation required');
  const {execFileSync}=require('node:child_process');
  // Doctor verifies exact checkout, physical SQL schema and storage marker.
- execFileSync(process.execPath,[path.join(__dirname,'cmp-clean-install.cjs'),'doctor'],{env:e,stdio:'ignore',timeout:180000});
+ execFileSync(process.execPath,[path.join(__dirname,'cmp-clean-install.cjs'),'doctor'],{env:Object.fromEntries(Object.entries(e).filter(([key])=>!key.startsWith('CMP_R10_MASTER_'))),stdio:'ignore',timeout:180000});
  const login=await json(BASE+'/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({username:e.CMP_R10_MASTER_USER,password:e.CMP_R10_MASTER_PASSWORD})});
  const token=login.access_token??login.accessToken;
  if(!token)fail('No access token');
+ assertInstalledToken(token,c.jwt);
  const headers={authorization:'Bearer '+token};
  const me=await json(BASE+'/auth/me',{headers});
  if(!me.user?.roles?.some(r=>String(r).toUpperCase()==='ADMIN'))fail('ADMIN required');
@@ -60,4 +72,4 @@ async function main(e){
  console.log('Master data '+mode+' completed; private output: '+out+'; no automatic approval or publication.');
 }
 if(require.main===module)main(process.env).catch(e=>{console.error('MASTER DATA BLOCKED: '+String(e.message).replace(/sqlserver:\/\/[^\r\n]+/gi,'[redacted]'));process.exitCode=1;});
-module.exports={previewFile,digest};
+module.exports={previewFile,digest,assertInstalledToken};

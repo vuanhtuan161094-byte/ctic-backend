@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: 7c5c6f28bc139ecd911674a2cff2891351a94bdb
+          ref: f0d3ff4900227a96c72e617833494c652610d333
           path: frontend
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -34,7 +34,7 @@ jobs:
           npm --prefix frontend ci
           git -C backend status --porcelain --untracked-files=no
           git -C frontend status --porcelain --untracked-files=no
-          node --test backend/scripts/install/cmp-clean-install.test.cjs
+          node --test backend/scripts/install/cmp-clean-install.test.cjs backend/scripts/install/cmp-master-data.test.cjs
       - name: Create disposable SQL Server
         shell: bash
         run: |
