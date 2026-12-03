@@ -23,9 +23,22 @@ export function operationalStandardDate() {
     ));
 }
 
+/** Published is not equivalent to CTIC operational authority. The current F.06
+ * libraries are edition-specific (2015/2018). Keep the 2026 candidates in
+ * Master Data but exclude them from intake until the edition-specific release
+ * (controlled checklist, competence, capability and transition rules) is approved.
+ * No calendar-based automatic activation. */
+export function isPendingTransitionEdition(value: string) {
+    return /(?:ISO\s*)?(?:9001|14001)\s*:\s*2026\b/i.test(value.trim());
+}
+
 export function operationalStandardWhere(at = operationalStandardDate()) {
     return {
         status: 'ACTIVE',
+        NOT: [
+            { AND: [{ standard_code: { contains: '9001' } }, { OR: [{ edition: { contains: '2026' } }, { standard_code: { contains: '2026' } }] }] },
+            { AND: [{ standard_code: { contains: '14001' } }, { OR: [{ edition: { contains: '2026' } }, { standard_code: { contains: '2026' } }] }] },
+        ],
         effective_from: { lte: at },
         OR: [
             { withdrawn_at: null },
@@ -95,6 +108,15 @@ export async function assertOperationalStandardSelection(
         throw new BadRequestException('Chọn ít nhất một tiêu chuẩn đang áp dụng');
     }
 
+    if (requested.some(isPendingTransitionEdition)) {
+        throw new BadRequestException('ISO 9001/14001:2026 chưa được mở cho hồ sơ mới: cần nghiệm thu checklist, năng lực và quyết định chuyển đổi CTIC.');
+    }
+    const keys = requested.map(item => normalizeLabel(item));
+    const families = keys.map(item => item.match(/^ISO\s*(9001|14001|45001)\s*:/)?.[1] ?? item);
+    if (new Set(families).size !== families.length) {
+        throw new BadRequestException('Không chọn nhiều phiên bản của cùng một tiêu chuẩn trong một hồ sơ.');
+    }
+
     const rows = await prisma.standard_editions.findMany({
         where: operationalStandardWhere(),
         select: {
@@ -104,7 +126,7 @@ export async function assertOperationalStandardSelection(
         take: 300,
     });
     const allowed = new Set(
-        rows.map((row) => normalizeLabel(standardEditionBusinessLabel(row))),
+        rows.map((row) => normalizeLabel(standardEditionBusinessLabel(row))).filter(label => !isPendingTransitionEdition(label)),
     );
     const invalid = requested.filter((item) => !allowed.has(normalizeLabel(item)));
 

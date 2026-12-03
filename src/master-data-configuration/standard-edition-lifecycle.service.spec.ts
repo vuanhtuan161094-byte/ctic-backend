@@ -131,6 +131,17 @@ describe('StandardEditionLifecycleService', () => {
         }, 'admin')).rejects.toBeInstanceOf(BadRequestException);
     });
 
+    it('blocks repurposing a used edition into a new revision', async () => {
+        const { service, prisma } = harness();
+        prisma.standard_editions.findUnique.mockResolvedValue({
+            id: 'standard-1', scheme_id: 'scheme-1', standard_code: 'ISO 9001',
+            edition: '2015', effective_from: new Date('2020-01-01'), withdrawn_at: null,
+        });
+        prisma.certification_body_capabilities.count.mockResolvedValue(1);
+        await expect(service.updateStandardEdition('standard-1', { edition: '2026' }, 'admin')).rejects.toBeInstanceOf(ConflictException);
+        expect(prisma.standard_editions.update).not.toHaveBeenCalled();
+    });
+
     it('stops a currently applied edition through the lifecycle command', async () => {
         const { service, prisma, audit } = harness();
         prisma.standard_editions.findUnique.mockResolvedValue({

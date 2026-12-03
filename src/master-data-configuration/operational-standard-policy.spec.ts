@@ -34,6 +34,20 @@ describe('operational standard policy', () => {
         await expect(assertOperationalStandardSelection(prisma, 'ISO 9001:2015 + ISO 14001:2015')).resolves.toBeUndefined();
     });
 
+    it('holds 2026 intake even when the catalogue returns ACTIVE candidates', async () => {
+        const prisma = harness([{ standard_code: 'ISO 9001', edition: '2026' }, { standard_code: 'ISO 14001:2026', edition: '2026' }]);
+        for (const value of ['ISO 9001:2026', 'ISO 14001:2026', 'ISO 9001:2015 + ISO 9001:2026']) {
+            await expect(assertOperationalStandardSelection(prisma, value)).rejects.toThrow('chưa được mở');
+        }
+        expect(prisma.standard_editions.findMany).not.toHaveBeenCalled();
+        expect(operationalStandardWhere().NOT).toHaveLength(2);
+    });
+
+    it('rejects repeated same family even if both selections are active', async () => {
+        const prisma = harness([{ standard_code: 'ISO 9001', edition: '2015' }]);
+        await expect(assertOperationalStandardSelection(prisma, 'ISO 9001:2015 + ISO 9001:2015')).rejects.toThrow('Không chọn nhiều phiên bản');
+    });
+
     it('rejects a standard that is not operational for new business', async () => {
         const prisma = harness([{ standard_code: 'ISO 9001', edition: '2015' }]);
         await expect(

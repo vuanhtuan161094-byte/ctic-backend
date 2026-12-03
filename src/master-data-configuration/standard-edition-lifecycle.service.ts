@@ -144,6 +144,21 @@ export class StandardEditionLifecycleService {
         await this.assertScheme(schemeId);
         const standardCode = dto.standard_code ? this.code(dto.standard_code) : current.standard_code;
         const edition = dto.edition?.trim() ?? current.edition;
+        // Never repurpose an existing edition identity that has business references.
+        // Create a separate edition instead; historic labels and capability IDs remain exact.
+        if (schemeId !== current.scheme_id || standardCode !== current.standard_code || edition !== current.edition) {
+            const historyWhere = this.historyMatch(current.standard_code, current.edition);
+            const counts = await Promise.all([
+                this.prisma.certification_body_capabilities.count({ where: { standard_edition_id: id } }),
+                this.prisma.standard_editions.count({ where: { superseded_by_id: id } }),
+                this.prisma.certification_applications.count({ where: historyWhere }),
+                this.prisma.certification_projects.count({ where: historyWhere }),
+                this.prisma.certificates.count({ where: historyWhere }),
+            ]);
+            if (counts.some(count => count > 0)) {
+                throw new ConflictException('Phiên bản đã được sử dụng; không đổi mã, chương trình hoặc phiên bản. Hãy tạo phiên bản mới.');
+            }
+        }
         const duplicate = await this.prisma.standard_editions.findFirst({
             where: {
                 standard_code: standardCode,
