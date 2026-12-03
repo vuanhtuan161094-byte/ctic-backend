@@ -1,3 +1,9 @@
+# CTIC CMP — Business Activation
+
+**Cài mới UAT:** [Business Activation handover](handover/business-activation/README.md) pins the seven accepted runtime CI gates. Do not use legacy DEMO setup or restore old SQL. Private owner-approved sources and manual UAT are still required.
+
+---
+
 # CTIC CMP — chọn đúng bộ cài
 
 **Cài mới local UAT sau khi đã xóa SQL:** dùng [R10.2 handover](handover/r10.2/README.md), không dùng launcher DEMO hoặc khôi phục SQL cũ. Bộ handover khóa cặp SHA đã kiểm thử và kiểm tra đủ sáu cổng CI trước khi cài.

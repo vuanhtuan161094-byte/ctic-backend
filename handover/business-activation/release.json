@@ -1,0 +1,45 @@
+{
+  "release": "CTIC CMP Business Activation — local UAT only",
+  "branch": "feature/ux-fix-batch01",
+  "database": "CTIC_Certification_P09_test",
+  "backend": {
+    "repo": "vuanhtuan161094-byte/ctic-backend",
+    "sha": "9a22a2265e6f1cd9c0afb05cac02caed371f0025",
+    "runs": [
+      {
+        "id": 47022837756,
+        "name": "CMP Backend Quality"
+      },
+      {
+        "id": 47022837786,
+        "name": "CMP Dependency Audit"
+      },
+      {
+        "id": 47022837681,
+        "name": "CMP Clean SQL Install"
+      },
+      {
+        "id": 47022837757,
+        "name": "CMP Operational Readiness"
+      }
+    ]
+  },
+  "frontend": {
+    "repo": "vuanhtuan161094-byte/ctic-frontend",
+    "sha": "3ec28c47433cc8712ce600350b61da5cac26b265",
+    "runs": [
+      {
+        "id": 47021312519,
+        "name": "CMP Frontend Quality"
+      },
+      {
+        "id": 47021312649,
+        "name": "CMP Dependency Audit"
+      },
+      {
+        "id": 47021312596,
+        "name": "CMP Browser Quality"
+      }
+    ]
+  }
+}

@@ -1,0 +1,71 @@
+name: CMP Business Handover
+on:
+  push:
+    branches: [feature/ux-fix-batch01]
+    paths:
+      - 'handover/business-activation/**'
+      - '.github/workflows/business-handover.yml'
+permissions:
+  contents: read
+jobs:
+  windows-handover:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify UAT packet safety
+        run: node --test handover/business-activation/uat-packet.test.cjs
+      - name: Parse launcher and validate manifest
+        shell: powershell
+        run: |
+          $dir=Resolve-Path 'handover/business-activation'
+          $tokens=$null; $errors=$null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $dir 'CMP-HANDOVER.ps1'),[ref]$tokens,[ref]$errors)
+          if($errors.Count){$errors | Format-List;throw 'Handover parser failure'}
+          $m=Get-Content (Join-Path $dir 'release.json') -Raw | ConvertFrom-Json
+          if($m.backend.sha -cne '9a22a2265e6f1cd9c0afb05cac02caed371f0025' -or $m.frontend.sha -cne '3ec28c47433cc8712ce600350b61da5cac26b265'){throw 'Unexpected runtime pins'}
+          if(@($m.backend.runs).Count -ne 4 -or @($m.frontend.runs).Count -ne 3){throw 'Incomplete gate manifest'}
+          if(-not(Test-Path (Join-Path $dir 'CMP_HANDOVER.cmd'))){throw 'CMD entrypoint missing'}
+      - name: Execute read-only preflight and reject overlapping paths
+        shell: powershell
+        run: |
+          $dir=Resolve-Path 'handover/business-activation'
+          $root=Join-Path $env:RUNNER_TEMP 'r10-handover-source'
+          $privateHome=Join-Path $env:RUNNER_TEMP 'r10-handover-private'
+          & (Join-Path $dir 'CMP-HANDOVER.ps1') -Mode Check -SourceRoot $root -InstallHome $privateHome
+          if((Test-Path $root) -or (Test-Path $privateHome)){throw 'Check mutated filesystem'}
+          $blocked=$false
+          try{& (Join-Path $dir 'CMP-HANDOVER.ps1') -Mode Check -SourceRoot $root -InstallHome (Join-Path $root 'private')}catch{$blocked=$true}
+          if(-not $blocked){throw 'Overlapping paths not blocked'}
+          Write-Host 'HANDOVER_CHECK_PASS (read-only, no SQL installation)'
+      - name: Prepare exact runtime checkouts on Windows without SQL
+        shell: powershell
+        run: |
+          $dir=Resolve-Path 'handover/business-activation'
+          $root=Join-Path $env:RUNNER_TEMP 'r10-prepared-source'
+          $privateHome=Join-Path $env:RUNNER_TEMP 'r10-prepared-private'
+          # Test supplies only the interactive confirmation; real git and public exact-run gate checks are used.
+          function Read-Host([string]$Prompt){if($Prompt -like 'Type PREPARE_R10_LOCAL_ONLY*'){return 'PREPARE_R10_LOCAL_ONLY'};throw 'Unexpected prompt'}
+          & (Join-Path $dir 'CMP-HANDOVER.ps1') -Mode Prepare -SourceRoot $root -InstallHome $privateHome
+          if(Test-Path $privateHome){throw 'Prepare must not create installation state'}
+          $m=Get-Content (Join-Path $dir 'release.json') -Raw | ConvertFrom-Json
+          foreach($item in @($m.backend,$m.frontend)){
+            $name=$item.repo.Split('/')[1]
+            $checkout=Join-Path $root $name
+            $sha=& git.exe -C $checkout rev-parse HEAD
+            if($LASTEXITCODE -ne 0 -or "$sha" -cne $item.sha){throw 'Prepared checkout mismatch'}
+          }
+          $blocked=$false
+          try{& (Join-Path $dir 'CMP-HANDOVER.ps1') -Mode Prepare -SourceRoot $root -InstallHome $privateHome}catch{$blocked=$true}
+          if(-not $blocked){throw 'Existing source directory not blocked'}
+          Write-Host 'HANDOVER_PREPARE_PASS: exact SHA clones, no SQL or private install writes'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CTIC-CMP-Business-Activation
+          path: handover/business-activation/
+          retention-days: 30
