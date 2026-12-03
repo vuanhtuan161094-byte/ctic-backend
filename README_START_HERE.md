@@ -1,3 +1,9 @@
+# CTIC CMP — chọn đúng bộ cài
+
+**Cài mới local UAT sau khi đã xóa SQL:** dùng [R10.2 handover](handover/r10.2/README.md), không dùng launcher DEMO hoặc khôi phục SQL cũ. Bộ handover khóa cặp SHA đã kiểm thử và kiểm tra đủ sáu cổng CI trước khi cài.
+
+---
+
 # Mở CMP DEMO
 
 ## Sử dụng

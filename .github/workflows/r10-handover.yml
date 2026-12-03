@@ -1,0 +1,45 @@
+name: CMP R10 Handover
+on:
+  push:
+    branches: [feature/ux-fix-batch01]
+    paths:
+      - 'handover/r10.2/**'
+      - '.github/workflows/r10-handover.yml'
+permissions:
+  contents: read
+jobs:
+  windows-handover:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Parse launcher and validate manifest
+        shell: powershell
+        run: |
+          $dir=Resolve-Path 'handover/r10.2'
+          $tokens=$null; $errors=$null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $dir 'CMP-HANDOVER.ps1'),[ref]$tokens,[ref]$errors)
+          if($errors.Count){$errors | Format-List;throw 'Handover parser failure'}
+          $m=Get-Content (Join-Path $dir 'release.json') -Raw | ConvertFrom-Json
+          if($m.backend.sha -cne 'bc3c98416f3124c9e2361450cd132412d2c7b2de' -or $m.frontend.sha -cne '5803721257e2d3c779ee353eb3fed601f66aa47c'){throw 'Unexpected runtime pins'}
+          if(@($m.backend.runs).Count -ne 3 -or @($m.frontend.runs).Count -ne 3){throw 'Incomplete gate manifest'}
+          if(-not(Test-Path (Join-Path $dir 'CMP_HANDOVER.cmd'))){throw 'CMD entrypoint missing'}
+      - name: Execute read-only preflight and reject overlapping paths
+        shell: powershell
+        run: |
+          $dir=Resolve-Path 'handover/r10.2'
+          $root=Join-Path $env:RUNNER_TEMP 'r10-handover-source'
+          $home=Join-Path $env:RUNNER_TEMP 'r10-handover-private'
+          & (Join-Path $dir 'CMP-HANDOVER.ps1') -Mode Check -SourceRoot $root -InstallHome $home
+          if((Test-Path $root) -or (Test-Path $home)){throw 'Check mutated filesystem'}
+          $blocked=$false
+          try{& (Join-Path $dir 'CMP-HANDOVER.ps1') -Mode Check -SourceRoot $root -InstallHome (Join-Path $root 'private')}catch{$blocked=$true}
+          if(-not $blocked){throw 'Overlapping paths not blocked'}
+          Write-Host 'HANDOVER_CHECK_PASS (read-only, no SQL installation)'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CTIC-CMP-R10.2-handover
+          path: handover/r10.2/
+          retention-days: 30
