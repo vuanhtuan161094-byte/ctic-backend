@@ -1,0 +1,22 @@
+name: CMP Operational Readiness
+on:
+  push:
+    branches: [feature/ux-fix-batch01]
+    paths:
+      - 'scripts/install/cmp-prepare-industry*'
+      - 'scripts/install/industry-reference-candidate.cjs'
+      - 'docs/uat/CMP_OPERATIONAL_READINESS.md'
+      - '.github/workflows/operational-readiness.yml'
+permissions:
+  contents: read
+jobs:
+  candidate-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test scripts/install/cmp-prepare-industry.test.cjs
