@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: 4ec0c86ea9193490607f578868ee7f67571e8720
+          ref: 5803721257e2d3c779ee353eb3fed601f66aa47c
           path: frontend
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -128,7 +128,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: 4ec0c86ea9193490607f578868ee7f67571e8720
+          ref: 5803721257e2d3c779ee353eb3fed601f66aa47c
           path: frontend-new
           fetch-depth: 0
           persist-credentials: false
@@ -193,7 +193,16 @@ jobs:
           export CMP_R10_MASTER_SHA="$(sha256sum "$CMP_R10_MASTER_FILE" | cut -d' ' -f1)"
           export CMP_R10_MASTER_SOURCE=CI-FIXTURE-NOT-APPROVED
           node backend-new/scripts/install/cmp-master-data.cjs
-          test -n "$(find "$CMP_R9_HOME" -name preview-receipt.json -print -quit)"
+          export CMP_R10_MASTER_RECEIPT="$(find "$CMP_R9_HOME" -name preview-receipt.json -print -quit)"
+          test -n "$CMP_R10_MASTER_RECEIPT"
+          CMP_R10_MASTER_MODE=Review node backend-new/scripts/install/cmp-master-data.cjs
+          export REVIEW_RECEIPT="$(find "$CMP_R9_HOME" -name review-receipt.json -print -quit)"
+          node -e 'const r=require(process.env.REVIEW_RECEIPT);if(r.status!=="VALIDATED"||!r.can_commit||r.approval_attested!==false)throw Error("Unexpected master review result")'
+          # Wrong source digest must never create a validation job.
+          if CMP_R10_MASTER_SHA="$(printf '%064d' 0)" node backend-new/scripts/install/cmp-master-data.cjs; then echo 'Unexpected wrong-source preview'; exit 1; fi
+          # Verify the private review path, not an automatic commit or publication.
+          test "$(find "$CMP_R9_HOME" -name preview-receipt.json | wc -l)" -eq 1
+          echo 'MASTER_DATA_REVIEW_PASS: live job provenance, no automatic approval, wrong source rejected'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

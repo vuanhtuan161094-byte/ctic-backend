@@ -39,3 +39,17 @@ test('storage digest detects modified files and rejects redirected entries',()=>
   }
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('review receipt must match live import identity, source hash and row count',()=>{
+ const {loadReceipt,compareReceipt}=require('./cmp-master-data.cjs');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'cmp-receipt-test-'));
+ try{
+  const r={job_id:'12345678-1234-1234-1234-123456789abc',source_reference:'TEST-SOURCE',source_sha256:'a'.repeat(64),entity_type:'IAF_SCOPE',total_rows:1};
+  const file=path.join(dir,'preview-receipt.json');fs.writeFileSync(file,JSON.stringify(r));
+  assert.deepEqual(loadReceipt(dir,file),r);
+  const job={id:r.job_id,entity_type:r.entity_type,source_sha256:r.source_sha256,total_rows:1,import_mode:'CREATE_ONLY',status:'VALIDATED',can_commit:true};
+  assert.equal(compareReceipt(r,job).can_commit,true);
+  assert.equal(compareReceipt(r,job).approval_attested,false);
+  for(const change of [{id:'different'},{source_sha256:'b'.repeat(64)},{total_rows:2},{import_mode:'UPSERT'}])assert.throws(()=>compareReceipt(r,{...job,...change}),/does not match/);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
