@@ -229,6 +229,16 @@ describeRealDatabase('Phase 4A expert competency governance (real database e2e)'
       .set('Authorization', bearer(adminToken))
       .expect(400);
 
+    const submitted = await request(app.getHttpServer())
+      .post(`/expert-competencies/${competencyId}/submit`)
+      .set('Authorization', bearer(adminToken))
+      .expect(201);
+    expect(submitted.body.approval_status).toBe('PENDING_APPROVAL');
+    await request(app.getHttpServer())
+      .post(`/expert-competencies/${competencyId}/approve`)
+      .set('Authorization', bearer(adminToken))
+      .expect(400);
+
     const evidenceResponse = await request(app.getHttpServer())
       .post(`/expert-competencies/${competencyId}/evidence`)
       .set('Authorization', bearer(adminToken))
@@ -282,7 +292,7 @@ describeRealDatabase('Phase 4A expert competency governance (real database e2e)'
     expect(response.body.governance.active_evidence_count).toBe(1);
     expect(response.body.governance.evidence_gap).toBe(false);
     expect(response.body.action_records.map((item: { action_type: string }) => item.action_type)).toEqual(
-      expect.arrayContaining(['CREATE', 'EVIDENCE_ADDED', 'APPROVE']),
+      expect.arrayContaining(['CREATE', 'SUBMIT', 'EVIDENCE_ADDED', 'APPROVE']),
     );
   });
 

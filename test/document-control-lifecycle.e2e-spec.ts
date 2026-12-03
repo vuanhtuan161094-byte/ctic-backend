@@ -1,6 +1,9 @@
 import { ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { randomUUID } from 'crypto';
+import { randomUUID, createHash } from 'crypto';
+import { readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { ensureStorageLayout, resolveDocumentStoragePath } from '../src/common/storage-config';
+const { writeZipEntries } = require('../src/reports/runtime/ooxml-template-engine.cjs');
 
 import { DocumentControlService } from '../src/document-control/document-control.service';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -65,6 +68,7 @@ describeRealDatabase('Phase 5 controlled document lifecycle (real database e2e)'
     };
     const entityId = randomUUID();
     const fileIds: string[] = [];
+    const physicalFiles: string[] = [];
     const documentIds: string[] = [];
     const templateSeriesIds: string[] = [];
     const sequenceKeys = [`P5DOC-${suffix}`, `P5C-${suffix}`];
@@ -90,10 +94,23 @@ describeRealDatabase('Phase 5 controlled document lifecycle (real database e2e)'
         entityId: string;
         kind: string;
         extension: '.docx' | '.pdf';
-        sha?: string;
     }) {
         const id = randomUUID();
         const storedName = `${id}${input.extension}`;
+        const physicalPath = resolveDocumentStoragePath(storedName);
+        if (input.extension === '.docx') {
+            writeZipEntries([
+                { name: '[Content_Types].xml', data: '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>' },
+                { name: '_rels/.rels', data: '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>' },
+                { name: 'word/document.xml', data: '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>CI-only controlled template; not legally issued</w:t></w:r></w:p><w:sectPr/></w:body></w:document>' },
+            ], physicalPath);
+        } else {
+            // Only byte identity and lifecycle are under test; never a legal PDF.
+            writeFileSync(physicalPath, '%PDF-1.4\n% CI-only lifecycle bytes\n%%EOF\n', { flag: 'wx' });
+        }
+        physicalFiles.push(physicalPath);
+        const bytes = readFileSync(physicalPath);
+        const sha = createHash('sha256').update(bytes).digest('hex');
         await prisma.documentFile.create({
             data: {
                 id,
@@ -107,8 +124,8 @@ describeRealDatabase('Phase 5 controlled document lifecycle (real database e2e)'
                 mime_type: input.extension === '.pdf'
                     ? 'application/pdf'
                     : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-                file_size: 128,
-                sha256: input.sha ?? 'a'.repeat(64),
+                file_size: bytes.length,
+                sha256: sha,
                 uploaded_by: actors.creator.userId,
             },
         });
@@ -120,6 +137,7 @@ describeRealDatabase('Phase 5 controlled document lifecycle (real database e2e)'
         prisma = new PrismaService(new ConfigService());
         await prisma.$connect();
         await assertTestDatabase();
+        ensureStorageLayout();
         service = new DocumentControlService(prisma, resourceAccess as any);
     });
 
@@ -152,6 +170,7 @@ describeRealDatabase('Phase 5 controlled document lifecycle (real database e2e)'
             await prisma.controlled_template_series.deleteMany({ where: { id: { in: templateSeriesIds } } });
         }
         if (fileIds.length) await prisma.documentFile.deleteMany({ where: { id: { in: fileIds } } });
+        for (const file of physicalFiles) rmSync(file, { force: true });
         await prisma.controlled_number_sequences.deleteMany({ where: { series_key: { in: sequenceKeys } } });
         await prisma.$disconnect();
     });
@@ -225,10 +244,10 @@ describeRealDatabase('Phase 5 controlled document lifecycle (real database e2e)'
         await service.submitDocumentReview(version1.id, {}, actors.creator);
         await service.reviewDocument(version1.id, {}, actors.reviewer);
         await service.approveDocument(version1.id, {}, actors.approver);
-        const officialHash = 'b'.repeat(64);
         const officialFile = await createFile({
-            entityType: 'report', entityId, kind: 'generated_pdf', extension: '.pdf', sha: officialHash,
+            entityType: 'report', entityId, kind: 'generated_pdf', extension: '.pdf',
         });
+        const officialHash = (await prisma.documentFile.findUniqueOrThrow({ where: { id: officialFile } })).sha256;
         await service.attachOfficialFile(version1.id, {
             file_id: officialFile,
             signature_method: 'AUTHENTICATED_APPROVAL',

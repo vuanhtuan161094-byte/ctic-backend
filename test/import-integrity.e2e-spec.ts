@@ -21,8 +21,8 @@ describe('CFG-1C isolated SQL import transaction', () => {
     prisma = createClient(url);
     const database = await prisma.$queryRawUnsafe('SELECT DB_NAME() AS name');
     if (database[0].name !== 'CTIC_Certification_P09_test') throw new Error('Unexpected database');
-    actor = (await prisma.users.findFirst({ select: { id: true } }))?.id;
-    if (!actor) throw new Error('P09 test actor fixture missing');
+    actor = randomUUID();
+    await prisma.users.create({ data: { id: actor, username: `cfg1c_${suffix}`, email: `cfg1c_${suffix}@example.invalid`, password_hash: 'CI_NOT_A_LOGIN', full_name: 'CI import transaction actor' } });
     for (const [type, code] of [['ISIC', sourceCode], ['NACE', targetCode], ['NACE', otherCode]]) {
       const row = await prisma.industry_classifications.create({ data: { classification_type: type, revision: type === 'ISIC' ? 'ISIC_REV_4' : 'NACE_REV_2', code, title_en: 'CFG-1C isolated fixture', level: 4 } });
       classificationIds.push(row.id);
@@ -37,6 +37,7 @@ describe('CFG-1C isolated SQL import transaction', () => {
       await prisma.import_jobs.deleteMany({ where: { id: { in: jobIds } } });
       await prisma.industry_code_mappings.deleteMany({ where: { source_code_id: { in: classificationIds } } });
       await prisma.industry_classifications.deleteMany({ where: { id: { in: classificationIds } } });
+      if(actor) await prisma.users.deleteMany({ where: { id: actor } });
     } finally { await prisma.$disconnect(); }
   });
   const preview = async (targets: string[]) => {

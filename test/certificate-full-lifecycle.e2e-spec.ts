@@ -1,6 +1,8 @@
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 
+import { P09SuspensionCaseService } from '../src/certificates/p09-suspension-case.service';
+import { SUSPENSION_REVIEW_ENTITY, SUSPENSION_EXTENSION_ENTITY } from '../src/certificates/p09-suspension-case';
 import { CertificatesService } from '../src/certificates/certificates.service';
 import { CertificationDecisionsService } from '../src/certification-decisions/certification-decisions.service';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -50,6 +52,7 @@ describeRealDatabase('Phase 1 certificate full lifecycle (isolated real database
         decisionIds: [] as string[],
         certificateIds: [] as string[],
         documentIds: [] as string[],
+        roleIds: [] as string[],
     };
 
     async function assertTestDatabase() {
@@ -70,6 +73,7 @@ describeRealDatabase('Phase 1 certificate full lifecycle (isolated real database
     async function cleanup() {
         await assertTestDatabase();
         if (fixture.certificateIds.length) {
+            await prisma.workflow_approvals.deleteMany({ where: { entity_id: { in: fixture.certificateIds }, entity_type: { in: [SUSPENSION_REVIEW_ENTITY, SUSPENSION_EXTENSION_ENTITY] } } });
             await prisma.certificate_status_histories.deleteMany({
                 where: { certificate_id: { in: fixture.certificateIds } },
             });
@@ -135,10 +139,13 @@ describeRealDatabase('Phase 1 certificate full lifecycle (isolated real database
             });
         }
         if (fixture.userIds.length) {
+            await prisma.audit_logs.deleteMany({ where: { user_id: { in: fixture.userIds } } });
+            await prisma.user_roles.deleteMany({ where: { user_id: { in: fixture.userIds } } });
             await prisma.users.deleteMany({
                 where: { id: { in: fixture.userIds } },
             });
         }
+        if(fixture.roleIds.length) await prisma.roles.deleteMany({ where: { id: { in: fixture.roleIds } } });
         for (const values of Object.values(fixture)) values.length = 0;
     }
 
@@ -161,11 +168,13 @@ describeRealDatabase('Phase 1 certificate full lifecycle (isolated real database
     it('executes GRANT -> MAINTAIN -> AMEND -> SUSPEND -> RESTORE -> RECERTIFY plus terminal branch', async () => {
         const run = randomUUID().replaceAll('-', '').slice(0, 12);
         const reviewerId = randomUUID();
+        const requesterId = randomUUID();
+        const decisionMakerId = randomUUID();
         const customerId = randomUUID();
         const applicationId = randomUUID();
         const siteId = randomUUID();
         const projectId = randomUUID();
-        fixture.userIds.push(reviewerId);
+        fixture.userIds.push(reviewerId, requesterId, decisionMakerId);
         fixture.customerIds.push(customerId);
         fixture.applicationIds.push(applicationId);
         fixture.siteIds.push(siteId);
@@ -180,6 +189,13 @@ describeRealDatabase('Phase 1 certificate full lifecycle (isolated real database
                 full_name: 'Phase 1.4 Reviewer',
             },
         });
+        for (const [id, label] of [[requesterId, 'requester'], [decisionMakerId, 'decision']]) {
+            await prisma.users.create({ data: { id, username: `p14_${label}_${run}`, email: `p14_${label}_${run}@example.invalid`, password_hash: 'CI_NOT_A_LOGIN', full_name: 'CI independent '+label, status: 'active' } });
+        }
+        let role = await prisma.roles.findUnique({ where: { role_name: 'DECISION_MAKER' } });
+        if (!role) { role = await prisma.roles.create({ data: { role_name: 'DECISION_MAKER' } }); fixture.roleIds.push(role.id); }
+        await prisma.user_roles.create({ data: { user_id: decisionMakerId, role_id: role.id } });
+        const suspensionCases = new P09SuspensionCaseService(prisma);
         await prisma.customers.create({
             data: {
                 id: customerId,
@@ -302,7 +318,7 @@ describeRealDatabase('Phase 1 certificate full lifecycle (isolated real database
                 surveillance_interval_months: 12,
                 signatory_name: 'Authorized Decision Maker',
                 signatory_title: 'Certification Director',
-            });
+            }, decisionMakerId);
             fixture.decisionIds.push(decision.id);
             return decision;
         };
@@ -493,6 +509,14 @@ describeRealDatabase('Phase 1 certificate full lifecycle (isolated real database
             .toBe(2);
 
         const restoreCycle = await createCycle('surveillance2');
+        const restoreInput = { reviewId: restoreCycle.reviewId, type: 'RESTORE' as const, seriesId: mainSeriesId, effective: '2026-08-15', reason: 'Suspension condition resolved.' };
+        await expect(createDecision(restoreInput)).rejects.toThrow('hồ sơ xem xét đình chỉ');
+        const recommendation = { action: 'RECOMMEND_RESTORE' as const, technical_review_id: restoreCycle.reviewId, decision_maker_id: decisionMakerId, reason: 'CI-only assessment: suspension corrective condition resolved', corrective_evidence: 'CI-P14-corrective-evidence' };
+        await expect(suspensionCases.request(v2.id, recommendation, decisionMakerId)).rejects.toThrow();
+        await suspensionCases.request(v2.id, recommendation, requesterId);
+        await expect(suspensionCases.decide(v2.id, 'RECOMMEND_RESTORE', { decision: 'approved', comment: 'Independent review of CI-only evidence' }, requesterId)).rejects.toThrow();
+        await suspensionCases.decide(v2.id, 'RECOMMEND_RESTORE', { decision: 'approved', comment: 'Independent review of CI-only evidence' }, decisionMakerId);
+        expect((await prisma.certificates.findUnique({ where: { id: v2.id } }))?.status).toBe('suspended');
         await createDecision({
             reviewId: restoreCycle.reviewId,
             type: 'RESTORE',

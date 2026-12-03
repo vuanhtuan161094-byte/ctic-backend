@@ -56,6 +56,7 @@ jobs:
           echo "JWT_SECRET=$jwt" >> "$GITHUB_ENV"
           echo "STORAGE_ROOT=$RUNNER_TEMP/CTIC_Certification_P09_test" >> "$GITHUB_ENV"
           mkdir -m 700 "$RUNNER_TEMP/CTIC_Certification_P09_test"
+          mkdir -m 700 "$RUNNER_TEMP/CTIC_Certification_P09_test"/{temp,documents,backups}
           printf '%s\n' CTIC_Certification_P09_test > "$RUNNER_TEMP/CTIC_Certification_P09_test/.cmp-staging-only"
           docker run -d --name cmp-business-sql -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e "MSSQL_SA_PASSWORD=$password" -p 127.0.0.1:1433:1433 mcr.microsoft.com/mssql/server:2022-latest
           for i in $(seq 1 60); do
