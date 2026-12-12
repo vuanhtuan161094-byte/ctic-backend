@@ -6,7 +6,7 @@ on:
       - 'scripts/tests/live-expert-comparison.cjs'
       - 'scripts/tests/isolated-workload.sql'
       - 'src/experts/**'
-      - 'test/expert-resource-independence.e2e-spec.ts'
+      - 'test/*.e2e-spec.ts'
       - 'scripts/install/cmp-prepare-industry*'
       - 'scripts/install/industry-reference-candidate.cjs'
       - 'docs/uat/CMP_OPERATIONAL_READINESS.md'
