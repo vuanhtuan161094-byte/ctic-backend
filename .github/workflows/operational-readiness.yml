@@ -113,9 +113,15 @@ jobs:
           node node_modules/prisma/build/index.js generate
           if [[ "${{ matrix.independent_run }}" == 2 ]]; then
             export SQLCMDPASSWORD="$runtime_password"
-            docker exec -i -e SQLCMDPASSWORD cmp-business-sql /opt/mssql-tools18/bin/sqlcmd \
-              -S localhost -U cmp_runtime -d CTIC_Certification_P09_test -C -b -f 65001 \
-              < scripts/tests/isolated-workload.sql
+            if ! docker exec -i -e SQLCMDPASSWORD cmp-business-sql /opt/mssql-tools18/bin/sqlcmd \
+              -S localhost -U cmp_runtime -d CTIC_Certification_P09_test -C -b -I \
+              < scripts/tests/isolated-workload.sql > "$RUNNER_TEMP/workload.log" 2>&1; then
+              code=$(grep -Eo 'Msg [0-9]+|Line [0-9]+' "$RUNNER_TEMP/workload.log" | head -2 | tr '\n' ' ' || true)
+              echo "::error::Isolated workload failed ${code:-before SQL execution}"
+              exit 1
+            fi
+            grep '^::notice::' "$RUNNER_TEMP/workload.log"
+            grep -q '^::notice::Rollback verified' "$RUNNER_TEMP/workload.log"
           fi
       - name: Execute selected existing SQL business suites
         shell: bash

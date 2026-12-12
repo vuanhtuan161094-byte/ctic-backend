@@ -1,4 +1,7 @@
 -- Disposable CI only. Exercise actual foreign keys and indexes, then roll back.
+-- SQLCMD defaults vary by platform. Filtered indexes require these session options.
+SET ANSI_NULLS, ANSI_PADDING, ANSI_WARNINGS, ARITHABORT, CONCAT_NULL_YIELDS_NULL, QUOTED_IDENTIFIER ON;
+SET NUMERIC_ROUNDABORT OFF;
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 IF DB_NAME() <> N'CTIC_Certification_P09_test' OR ORIGINAL_LOGIN() <> N'cmp_runtime'
