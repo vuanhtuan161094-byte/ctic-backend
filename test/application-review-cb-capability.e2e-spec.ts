@@ -326,7 +326,17 @@ describeDatabase('Application Review + CB Capability real database E2E', () => {
         expect(resubmitted.id).toBe(reviewId);
         const liveEvaluation = await capabilityService.evaluateReview(reviewId);
         expect(liveEvaluation.overall_result).toBe('CAPABLE');
-        await reviewService.review(reviewId, { action: 'APPROVE' }, ids.reviewer, ['TECHNICAL_REVIEWER']);
+        await expect(reviewService.review(reviewId, {
+            action: 'APPROVE', expected_submitted_at: submitted.submitted_at!.toISOString(),
+        }, ids.reviewer, ['TECHNICAL_REVIEWER'])).rejects.toMatchObject({ status: 409 });
+        const approve = () => reviewService.review(reviewId, {
+            action: 'APPROVE', expected_submitted_at: resubmitted.submitted_at!.toISOString(),
+        }, ids.reviewer, ['TECHNICAL_REVIEWER']);
+        const claims = await Promise.allSettled([approve(), approve()]);
+        expect(claims.filter(c => c.status === 'fulfilled')).toHaveLength(1);
+        expect(claims.find(c => c.status === 'rejected')).toMatchObject({ reason: { status: 409 } });
+        await expect(reviewService.review(reviewId, { action: 'RETURN', comment: 'Late' },
+            ids.reviewer, ['TECHNICAL_REVIEWER'])).rejects.toMatchObject({ status: 409 });
 
         const stored = await prisma.application_reviews.findUnique({
             where: { id: reviewId },

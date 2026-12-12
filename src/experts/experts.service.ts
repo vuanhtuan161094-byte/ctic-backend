@@ -1289,24 +1289,31 @@ export class ExpertsService {
         if (!record) {
             throw new NotFoundException('Không tìm thấy hồ sơ đào tạo');
         }
-        if (record.status === 'CANCELLED') {
-            throw new BadRequestException(
-                'Không thể đánh giá hiệu quả đối với kế hoạch đào tạo đã hủy',
-            );
+        if (record.status !== 'COMPLETED') {
+            throw new BadRequestException('Chỉ đánh giá hiệu quả sau khi hoàn thành đào tạo');
         }
-
-        return this.prisma.expert_training_records.update({
-            where: { id: trainingId, expert_id: expertId, status: record.status, updated_at: record.updated_at },
-            data: {
-                status: 'COMPLETED',
-                completion_result: record.completion_result ?? 'COMPLETED',
-                effectiveness_method: this.normalizeUpper(dto.method),
-                effectiveness_result: this.normalizeUpper(dto.result),
-                effectiveness_score: dto.score ?? null,
-                effectiveness_comment: this.nullableText(dto.comment),
-                evaluated_by: actorId,
-                evaluated_at: new Date(),
-            },
+        return this.prisma.$transaction(async (tx) => {
+            const result = this.normalizeUpper(dto.result);
+            const claim = await tx.expert_training_records.updateMany({
+                where: {
+                    id: trainingId, expert_id: expertId, status: 'COMPLETED',
+                    updated_at: record.updated_at, evaluated_at: null, effectiveness_result: null,
+                },
+                data: {
+                    effectiveness_method: this.normalizeUpper(dto.method),
+                    effectiveness_result: result,
+                    effectiveness_score: dto.score ?? null,
+                    effectiveness_comment: this.nullableText(dto.comment),
+                    evaluated_by: actorId, evaluated_at: new Date(),
+                },
+            });
+            if (!claim.count) throw new ConflictException('Hồ sơ đã được đánh giá hoặc thay đổi. Vui lòng tải lại.');
+            await tx.audit_logs.create({ data: {
+                user_id: actorId, action: 'EXPERT_TRAINING_EVALUATED',
+                entity_type: 'expert_training_record', entity_id: trainingId,
+                details_json: JSON.stringify({ expert_id: expertId, result, method: dto.method }),
+            } });
+            return tx.expert_training_records.findUniqueOrThrow({ where: { id: trainingId } });
         });
     }
 
@@ -1623,6 +1630,7 @@ export class ExpertsService {
                         certification_applications: {
                             include: { customers: true },
                         },
+                        _count: { select: { industry_scopes: { where: { status: 'DRAFT' } } } },
                         industry_scopes: {
                             where: { status: 'APPROVED' },
                             include: {
@@ -1685,6 +1693,8 @@ export class ExpertsService {
                 scope_description: scope.scope_description,
             }),
         );
+        const scopeStatus = requiredScopes.length ? 'APPROVED'
+            : plan.certification_projects._count?.industry_scopes ? 'NEEDS_APPROVAL' : 'NOT_CONFIGURED';
         const customerId = plan.certification_projects
             .certification_applications.customer_id;
 
@@ -1810,20 +1820,29 @@ export class ExpertsService {
             const contributedScopes = scopeMatches.filter((item) => item.qualified
                 && !coveredByCurrentTeam.has(item.project_scope_id));
             const programAndRole = expert.competencies.length > 0;
-            const addsNeededCoverage = missingBeforeRecommendation.length === 0
-                || contributedScopes.length > 0;
+            const addsNeededCoverage = contributedScopes.length > 0;
+            const scopeReady = requiredScopes.length > 0 &&
+                (missingBeforeRecommendation.length === 0 || addsNeededCoverage);
             const resource = resourceByExpert.get(expert.id)!;
             const eligibilityReasons = [...resource.reasons];
 
             if (!programAndRole) {
                 eligibilityReasons.unshift({
                     code: 'COMPETENCY_NOT_ELIGIBLE',
-                    message: 'Chưa có competency hiệu lực phù hợp với chương trình và vai trò.',
+                    message: 'Chưa có năng lực còn hiệu lực phù hợp với chương trình và vai trò.',
                     severity: 'BLOCK' as const,
                 });
             }
 
-            if (!addsNeededCoverage) {
+            if (!requiredScopes.length) {
+                eligibilityReasons.unshift({
+                    code: 'SCOPE_' + scopeStatus,
+                    message: scopeStatus === 'NEEDS_APPROVAL'
+                        ? 'Phạm vi ngành đang chờ phê duyệt.'
+                        : 'Hồ sơ chưa có phạm vi ngành được phê duyệt.',
+                    severity: 'BLOCK' as const,
+                });
+            } else if (!scopeReady) {
                 eligibilityReasons.push({
                     code: 'NO_TEAM_COVERAGE_CONTRIBUTION',
                     message: 'Ứng viên không bổ sung phạm vi nào mà đoàn hiện còn thiếu.',
@@ -1839,7 +1858,7 @@ export class ExpertsService {
                 });
             }
 
-            const eligible = programAndRole && addsNeededCoverage && resource.eligible
+            const eligible = programAndRole && scopeReady && resource.eligible
                 && !currentMembers.some((member) => member.expert_id === expert.id);
             const firstBlock = eligibilityReasons.find(
                 (reason) => reason.severity === 'BLOCK',
@@ -1852,11 +1871,11 @@ export class ExpertsService {
                 'ELIGIBLE';
             const reasons = eligibilityReasons.length
                 ? eligibilityReasons.map((reason) => reason.message)
-                : ['Đúng chương trình, vai trò, phạm vi, nguồn lực và independence.'];
+                : ['Đúng chương trình, vai trò, phạm vi, lịch làm việc và tính độc lập.'];
 
             const scoreComponents = {
                 role_competency: programAndRole ? 30 : 0,
-                missing_coverage_contribution: missingBeforeRecommendation.length
+                missing_coverage_contribution: !requiredScopes.length ? 0 : missingBeforeRecommendation.length
                     ? Math.round(40 * contributedScopes.length / missingBeforeRecommendation.length)
                     : 40,
                 resource_eligibility: resource.eligible ? 20 : 0,
@@ -1889,13 +1908,13 @@ export class ExpertsService {
                     account_linked: Boolean(expert.user_id),
                     profile_approved: expert.profile_status === 'APPROVED',
                     program_and_role: programAndRole,
-                    scope_complete: missingBeforeRecommendation.length === contributedScopes.length,
+                    scope_complete: requiredScopes.length > 0 && missingBeforeRecommendation.length === contributedScopes.length,
                     adds_needed_team_coverage: addsNeededCoverage,
                     schedule_available: !resource.reasons.some(
                         (reason) => reason.code === 'DATE_CONFLICT',
                     ),
                     availability_available: !resource.reasons.some(
-                        (reason) => ['UNAVAILABLE', 'LEAVE'].includes(reason.code),
+                        (reason) => ['UNAVAILABLE', 'LEAVE', 'OTHER_COMMITMENT'].includes(reason.code),
                     ),
                     independence_eligible: !resource.reasons.some(
                         (reason) => reason.code === 'INDEPENDENCE_CONFLICT',
@@ -1954,6 +1973,7 @@ export class ExpertsService {
                 customer_name: plan.certification_projects
                     .certification_applications.customers.company_name,
             },
+            scope_status: scopeStatus,
             required_scopes: requiredScopes,
             team_context: {
                 appointment_id: plan.audit_team_appointment?.id ?? null,

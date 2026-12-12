@@ -7,7 +7,8 @@ describe('P08 training and monitoring guarded transitions',()=>{
     const monitoring={id:'monitor-1',expert_id:'expert-1',status:'PLANNED',updated_at:stamp,monitoring_method:'INTERVIEW'};
     const harness=()=>{
         const db={
-            expert_training_records:{findFirst:jest.fn().mockResolvedValue(training),update:jest.fn().mockResolvedValue(training)},
+            audit_logs:{create:jest.fn()},
+            expert_training_records:{updateMany:jest.fn().mockResolvedValue({count:1}),findUniqueOrThrow:jest.fn(),findFirst:jest.fn().mockResolvedValue(training),update:jest.fn().mockResolvedValue(training)},
             expert_monitoring_records:{findFirst:jest.fn().mockResolvedValue(monitoring),update:jest.fn().mockResolvedValue(monitoring),findUniqueOrThrow:jest.fn().mockResolvedValue(monitoring)},
             expert_witness_assessment_items:{createMany:jest.fn()},
             $transaction:jest.fn(),
@@ -17,10 +18,14 @@ describe('P08 training and monitoring guarded transitions',()=>{
     };
     it('binds effectiveness evaluation and cancellation to the read training version',async()=>{
         const {db,service}=harness();
+        await expect(service.evaluateTraining('expert-1','training-1',{} as never,'actor')).rejects.toBeInstanceOf(BadRequestException);
+        db.expert_training_records.findFirst.mockResolvedValueOnce({...training,status:'COMPLETED'});
         await service.evaluateTraining('expert-1','training-1',{method:'INTERVIEW',result:'SATISFACTORY'} as never,'actor');
         await service.cancelTraining('expert-1','training-1','Cancelled','actor');
+        expect(db.expert_training_records.updateMany.mock.calls[0][0].where).toEqual({
+            id:'training-1',expert_id:'expert-1',status:'COMPLETED',updated_at:stamp,evaluated_at:null,effectiveness_result:null,
+        });
         expect(db.expert_training_records.update.mock.calls.map(call=>call[0].where)).toEqual([
-            {id:'training-1',expert_id:'expert-1',status:'PLANNED',updated_at:stamp},
             {id:'training-1',expert_id:'expert-1',status:'PLANNED',updated_at:stamp},
         ]);
     });

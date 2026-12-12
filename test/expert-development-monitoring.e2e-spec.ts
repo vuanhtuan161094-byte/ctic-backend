@@ -266,6 +266,8 @@ describeRealDatabase('Phase 4B expert training, witness and performance monitori
       start_date: '2025-11-18', end_date: '2025-11-19', duration_hours: 12, status: 'PLANNED',
     }).expect(201);
     const url = `/experts/${newExpertId}/trainings/${planned.body.id}`;
+    const evaluate = () => post(url + '/evaluate').send({ method: 'TEST', result: 'SATISFACTORY', score: 85 });
+    await evaluate().expect(400);
     await post(url + '/complete', coordinatorToken).expect(403);
     await post(url + '/complete').expect(201);
     await post(url + '/complete').expect(201);
@@ -277,7 +279,12 @@ describeRealDatabase('Phase 4B expert training, witness and performance monitori
       entity_id: planned.body.id, user_id: ids.admin, action: 'EXPERT_TRAINING_COMPLETED',
     } })).toBe(1);
     await post(url + '/cancel').send({ reason: 'SYN invalid late cancellation' }).expect(400);
-    await post(url + '/evaluate').send({ method: 'TEST', result: 'SATISFACTORY', score: 85 }).expect(201);
+    const attempts = await Promise.all([evaluate(), evaluate()]);
+    expect(attempts.map(r => r.status).sort()).toEqual([201, 409]);
+    await post(url + '/evaluate').send({ method: 'TEST', result: 'UNSATISFACTORY', score: 10 }).expect(409);
+    expect(await prisma.audit_logs.count({ where: {
+      entity_id: planned.body.id, action: 'EXPERT_TRAINING_EVALUATED',
+    } })).toBe(1);
     expect(await prisma.expert_training_records.findUnique({ where })).toMatchObject({
       effectiveness_result: 'SATISFACTORY', evaluated_by: ids.admin,
     });

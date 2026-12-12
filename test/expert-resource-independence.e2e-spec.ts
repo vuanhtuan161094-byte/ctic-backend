@@ -341,7 +341,10 @@ describeRealDatabase('Phase 4C resource availability and independence (real data
     const availableCandidate = available.body.recommendations.find(
       (item: { expert: { id: string } }) => item.expert.id === ids.expert,
     );
-    expect(availableCandidate.eligible).toBe(true);
+    expect(availableCandidate.availability.available).toBe(true);
+    expect(availableCandidate).toMatchObject({ eligible: false, match_status: 'SCOPE_NOT_CONFIGURED',
+      checks: { scope_complete: false, independence_eligible: true },
+      score_components: { missing_coverage_contribution: 0 } });
   });
 
   it('hard-blocks an overlapping OTHER_COMMITMENT at Save/Issue while a non-overlap remains eligible', async () => {
@@ -423,7 +426,10 @@ describeRealDatabase('Phase 4C resource availability and independence (real data
     const availableCandidate = available.body.recommendations.find(
       (item: { expert: { id: string } }) => item.expert.id === ids.expert,
     );
-    expect(availableCandidate.eligible).toBe(true);
+    expect(availableCandidate.availability.available).toBe(true);
+    expect(availableCandidate).toMatchObject({ eligible: false, match_status: 'SCOPE_NOT_CONFIGURED',
+      checks: { scope_complete: false, independence_eligible: true },
+      score_components: { missing_coverage_contribution: 0 } });
     await request(app.getHttpServer())
       .post(`/experts/${ids.expert}/availability/${nonOverlapping.body.id}/cancel`)
       .set('Authorization', bearer(adminToken))
@@ -491,7 +497,10 @@ describeRealDatabase('Phase 4C resource availability and independence (real data
     const candidateB = recommendationB.body.recommendations.find(
       (item: { expert: { id: string } }) => item.expert.id === ids.expert,
     );
-    expect(candidateB.eligible).toBe(true);
+    expect(candidateB.availability.available).toBe(true);
+    expect(candidateB).toMatchObject({ eligible: false, match_status: 'SCOPE_NOT_CONFIGURED',
+      checks: { scope_complete: false, independence_eligible: true },
+      score_components: { missing_coverage_contribution: 0 } });
   });
 
   it('derives workload from real assignment data and server-side issue revalidation blocks TOCTOU', async () => {

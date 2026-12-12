@@ -1,6 +1,8 @@
+import type { Prisma } from '@prisma/client';
 import type { ApplicationReadScope } from '../security/application-read-scope';
 import {
     BadRequestException,
+    ConflictException,
     ForbiddenException,
     Injectable,
     NotFoundException,
@@ -240,8 +242,8 @@ export class ApplicationReviewsService {
         );
     }
 
-    private async getAndValidateReviewer(reviewerId: string) {
-        const reviewer = await this.prisma.users.findFirst({
+    private async getAndValidateReviewer(reviewerId: string, db: Prisma.TransactionClient = this.prisma) {
+        const reviewer = await db.users.findFirst({
             where: {
                 id: reviewerId,
                 status: 'active',
@@ -591,14 +593,14 @@ export class ApplicationReviewsService {
         });
     }
 
-    private async getWorkflowReview(reviewId: string) {
-        const review = await this.prisma.application_reviews.findUnique({
+    private async getWorkflowReview(reviewId: string, db: Prisma.TransactionClient = this.prisma) {
+        const review = await db.application_reviews.findUnique({
             where: { id: reviewId },
             include: {
                 certification_applications: {
                     select: {
                         id: true,
-                        application_code: true,
+                        application_code: true, updated_at: true,
                         declaration_accepted: true,
                         standard_name: true,
                         certification_scope: true,
@@ -631,8 +633,9 @@ export class ApplicationReviewsService {
         currentRoles: string[],
     ) {
         const review = await this.getWorkflowReview(reviewId);
-        if (review.workflow_status !== 'SUBMITTED') {
-            throw new BadRequestException('Bản xem xét hiện không ở trạng thái đã gửi reviewer');
+        if (review.workflow_status !== 'SUBMITTED' || (dto.expected_submitted_at !== undefined &&
+            Date.parse(dto.expected_submitted_at) !== review.submitted_at?.getTime())) {
+            throw new ConflictException('Bản xem xét đã thay đổi. Vui lòng tải lại trước khi quyết định.');
         }
         if (review.reviewer_id !== currentUserId) {
             throw new ForbiddenException('Bạn không phải reviewer được phân công cho bản xem xét này');
@@ -682,8 +685,40 @@ export class ApplicationReviewsService {
         const now = new Date();
 
         const updatedReview = await this.prisma.$transaction(async (tx) => {
+            // Claim before reading related rows, so two decisions cannot both hold read
+            // locks and then race to upgrade. A failed recheck rolls back the claim.
+            const claim = await tx.application_reviews.updateMany({
+                where: {
+                    id: reviewId, workflow_status: 'SUBMITTED', submitted_at: review.submitted_at,
+                    reviewer_id: currentUserId, prepared_by_id: review.prepared_by_id,
+                    application_id: review.application_id,
+                },
+                data: { workflow_status: nextStatus },
+            });
+            if (claim.count !== 1) throw new ConflictException('Lượt xem xét này đã kết thúc.');
+            const current = await this.getWorkflowReview(reviewId, tx);
+            const source = current.certification_applications;
+            if (source.updated_at?.getTime() !== review.certification_applications.updated_at?.getTime()
+                || source.standard_name !== review.certification_applications.standard_name
+                || source.certification_scope !== review.certification_applications.certification_scope
+                || source.declaration_accepted !== review.certification_applications.declaration_accepted
+                || current.industry_scopes_json !== review.industry_scopes_json
+                || current.result !== review.result || current.conclusion !== review.conclusion
+                || String(current.final_mandays) !== String(review.final_mandays)) {
+                throw new ConflictException('Dữ liệu nguồn đã thay đổi. Vui lòng xem lại.');
+            }
+            await this.getAndValidateReviewer(currentUserId, tx);
+            if (dto.action === 'APPROVE') {
+                this.assertMandaysReady(current);
+                const live = await this.certificationBodyCapabilities.evaluateReview(reviewId, now, tx);
+                if (live.overall_result !== 'CAPABLE' ||
+                    JSON.stringify(live.items) !== JSON.stringify(capabilityEvaluation?.items)) {
+                    throw new ConflictException('Năng lực chứng nhận đã thay đổi. Vui lòng xem lại.');
+                }
+                capabilityEvaluation = live;
+            }
             const updated = await tx.application_reviews.update({
-                where: { id: reviewId },
+                where: { id: reviewId, workflow_status: nextStatus, reviewer_id: currentUserId },
                 data: {
                     workflow_status: nextStatus,
                     approved_at: dto.action === 'APPROVE' ? now : undefined,
@@ -767,6 +802,11 @@ export class ApplicationReviewsService {
                 });
             }
             return updated;
+        }, { isolationLevel: 'Serializable' }).catch((error: unknown) => {
+            if (['P2034', 'P2025'].includes((error as { code?: string })?.code ?? '')) {
+                throw new ConflictException('Hồ sơ đang được xử lý. Vui lòng tải lại.');
+            }
+            throw error;
         });
         await this.securityAudit.write({
             userId: currentUserId,
