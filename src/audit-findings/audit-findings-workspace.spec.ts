@@ -270,6 +270,11 @@ describe('Step 17.4 bounded CAP workspace', () => {
       (await request(['CUSTOMER'], [])).allowed_actions.upload_evidence,
     ).toBe(false);
   });
+  it('freezes internal evidence after acceptance, even before closure', async () => {
+    record.corrective_actions[0].status = 'accepted';
+    record.status = 'action_accepted';
+    expect((await request()).allowed_actions.upload_evidence).toBe(false);
+  });
   it('returns no mutation authority to a case reader', async () => {
     expect(
       (await request(['AUDITOR'], ['projects.read'])).allowed_actions,

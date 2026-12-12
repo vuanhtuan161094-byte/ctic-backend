@@ -715,9 +715,8 @@ export class AuditFindingsService {
                 review: canReview && record.status === 'response_submitted' && latest?.status === 'submitted',
                 close: canReview && open && (!['minor_nc', 'major_nc'].includes(record.finding_type) ||
                     (record.status === 'action_accepted' && latest?.status === 'accepted')),
-                upload_evidence: customer
-                    ? open && record.status === 'response_submitted' && latest?.status === 'submitted'
-                    : canUpload && open,
+                upload_evidence: (customer || canUpload) && record.status === 'response_submitted'
+                    && latest?.status === 'submitted',
             },
         };
     }
