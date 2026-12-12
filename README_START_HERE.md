@@ -1,3 +1,11 @@
+# CTIC CMP — Codex Cloud takeover (2026-12-12)
+
+**Development entrypoint:** [MASTER_HANDOVER_CODEX_CLOUD.md](MASTER_HANDOVER_CODEX_CLOUD.md) and [AGENTS.md](AGENTS.md). Owner-approved scope P.08/P.09, full product/visual/SQL acceptance; task branches and PRs permitted, no main merge or production. Read the directive before coding. For a new local UAT installation use the last accepted [Business Activation handover](handover/business-activation/README.md), not the legacy DEMO launcher or SQL recovery. Runtime pins remain unchanged.
+
+---
+
+## Historical instructions below (not current Codex or SQL setup authority)
+
 # CTIC CMP — Business Activation
 
 **Cài mới UAT:** [Business Activation handover](handover/business-activation/README.md) pins the seven accepted runtime CI gates. Do not use legacy DEMO setup or restore old SQL. Private owner-approved sources and manual UAT are still required.

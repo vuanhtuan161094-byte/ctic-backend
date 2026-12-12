@@ -1,3 +1,9 @@
+# Current authority (2026-12-12)
+
+For Codex Cloud development, read [MASTER_HANDOVER_CODEX_CLOUD.md](../../MASTER_HANDOVER_CODEX_CLOUD.md). Use this historical coordination document only for the Issue #1 relay and redaction rules where consistent with the master directive. Legacy DEMO, SQL host/Gate A, branch restrictions and old checkpoint instructions are superseded. No old SQL recovery or production.
+
+---
+
 # CMP — GitHub relay: ChatGPT ↔ Codex
 Updated: 2026-10-24 (ICT) · Coordination-only protocol · Applies to **both** CMP repositories
 

@@ -1,32 +1,10 @@
-# CMP Codex Working Instructions
+# CTIC CMP — Backend agent instructions
 
-This is the CMP backend repository. These instructions apply to work performed in this checkout by Codex or other code agents. They are **coordination safeguards**, not authorization to write database records or change the user's Windows configuration.
+**Read [MASTER_HANDOVER_CODEX_CLOUD.md](MASTER_HANDOVER_CODEX_CLOUD.md) in full before starting any task.** It is the owner-approved D01–D08 development directive (2026-12-12). Latest explicit owner instructions take precedence. Historical DEMO/October Gate A/host references and old branch restrictions are superseded for new development; retain them only as historical evidence.
 
-## Authoritative handoff
-
-1. Read the latest owner request, current worktree state, `AI_context.md`, relevant `docs/handoffs/` and `README.md`.
-2. Read `docs/coordination/CMP_CODEX_CHATGPT_SYNC_2026-10-24.md` for the current **GitHub checkpoint relay** contract.
-3. Read [backend Issue #1](https://github.com/vuanhtuan161094-byte/ctic-backend/issues/1) and its newest verified checkpoint comments. Never treat older blocked Gate A comments as superseding the verified 2026-10-23 PASS.
-4. Check the related frontend repo `vuanhtuan161094-byte/ctic-frontend` and local diff when changing cross-repo behavior.
-
-## Source control
-
-- Work only on the owner-designated `feature/ux-fix-batch01` for current CMP tasks. Confirm local and remote HEADs first.
-- Preserve all tracked/untracked local WIP. Never `git clean`, `git reset --hard`, blindly stash, force push/rebase, mass stage or merge main.
-- Commit only reviewed task-scoped files; keep secrets and protected Windows logs out of git.
-
-## Database and runtime
-
-- **Gate A PASS and locked. Do not rerun.** The demo DB is `CTIC_CMP_DEMO_2026` on `CTIC-LP-054\SQLEXPRESS`.
-- Do not alter `CTIC_Certification`, restart SQL, reconfigure TCP/firewall, attempt elevation or apply migrations to the wrong DB. Request explicit owner approval for a privileged action.
-- Validate local runtime URL/port and actual SQL identity non-destructively; do not trust a hardcoded port or a stale launcher.
-- Never duplicate demo customers/accounts/applications; prefer evidence-readback and idempotent checks.
-- No fabricated approvals, accreditation statuses, signed certificates, or real-world history.
-
-## GitHub relay checkpoint
-
-After each meaningful implemented/tested checkpoint, **attempt** to post a concise redacted status comment to [Issue #1](https://github.com/vuanhtuan161094-byte/ctic-backend/issues/1), using existing authenticated GitHub access. Include real backend/frontend HEADs, test and browser evidence, PASS/PENDING/FAIL and the next step. Also commit a sanitized durable report when useful. Follow the issue-comment template and redaction rules in the coordination document.
-
-If GitHub issue writes are unavailable, do not request passwords or silently claim sync success: publish a sanitized report to the feature branch if permitted, otherwise state `ISSUE_SYNC_BLOCKED` and why. GitHub sync is **only active during agent execution**, not a background listener.
-
-Prioritize real browser screenshots/role acceptance and launcher verification on Windows over new SQL setup. Never mark runtime UI PASS without actual screenshot proof.
+- Scope P.08/P.09 + necessary shared services. Frontend companion: vuanhtuan161094-byte/ctic-frontend. Confirm both current refs and local diffs; use current feature/ux-fix-batch01 as base, task branches and PRs permitted. Never merge main, force push, destructive reset/clean, blindly stash or stage unrelated work.
+- Keep NestJS/Prisma/SQL Server, backend RBAC/SoD and version/approval authority. No fake approvals, no real issuance, no production access. Test only in isolated fresh CTIC_Certification_P09_test and dedicated storage; no restore/adopt of old SQL or legacy DEMO, no host privilege or SQL/firewall changes. Verify identity, preserve applied migrations, separate migration/runtime roles.
+- Read README_START_HERE, AI_context, current docs/uat, docs/production, handover/business-activation and latest Backend Issue #1 comments. Historical coordination protocol applies to relay/redaction, not superseded runtime/branch policy. Do not repin last accepted installer before exact paired gates PASS.
+- FULL INFORMATION + FULL FUNCTION + FULL DATASET + FULL VISUAL. Verify real SQL and role-negative cases. Mocked browser/automated SQL tests are not manual UAT. Preserve secrets and private original documents; never publish PII, source documents, credentials, signatures or unredacted artifacts.
+- Start with the verified Browser Quality blocker in the master directive, then execute meaningful implementation batches. Do not stop at report-only work. Owner approval needed for substantive business policy, official source/authority or destructive changes.
+- After meaningful checkpoints attempt a redacted comment on https://github.com/vuanhtuan161094-byte/ctic-backend/issues/1 with both SHAs, PRs, actual tests/evidence, PASS/PENDING/FAIL and next action. If unavailable report ISSUE_SYNC_BLOCKED. No background sync claims.
