@@ -31,14 +31,26 @@ async function main() {
         }
       });
       await page.goto('http://127.0.0.1:5173/resources/experts');
-      await page.getByRole('button', { name: /Đối chiếu chuyên gia/ }).click();
+      const [plans] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === '/audit-plans' && r.request().method() === 'GET'),
+        page.getByRole('button', { name: /Đối chiếu chuyên gia/ }).click(),
+      ]);
+      stage = 'check plan list ' + width;
+      const options = await plans.json();
+      for (const code of ['P4C-PLAN-A', 'P4C-PLAN-B']) {
+        assert.ok(options.some(option => option.plan_code === code));
+      }
       const dialog = page.getByRole('dialog', { name: 'Đối chiếu chuyên gia theo kế hoạch' });
       const field = dialog.getByRole('combobox', { name: 'Kế hoạch đối chiếu chuyên gia' });
       stage = 'choose plan ' + width;
-      await field.click();
+      await field.press('ArrowDown');
+      await field.fill('P4C-PLAN-A');
+      stage = 'match plan option ' + width;
+      await dialog.locator('.ant-select-item-option').filter({ hasText: 'P4C-PLAN-A' }).waitFor();
+      stage = 'submit plan ' + width;
       const [result] = await Promise.all([
         page.waitForResponse(r => new URL(r.url()).pathname === '/experts/recommendations' && r.request().method() === 'GET'),
-        page.getByRole('option', { name: /P4C-PLAN-A/ }).click(),
+        field.press('Enter'),
       ]);
       stage = 'validate API ' + width;
       assert.equal(result.status(), 200);
@@ -55,7 +67,7 @@ async function main() {
       stage = 'reopen ' + width;
       if (touch) await field.tap();
       else await field.click();
-      await page.getByRole('option', { name: /P4C-PLAN-B/ }).waitFor();
+      await dialog.locator('.ant-select-item-option').filter({ hasText: 'P4C-PLAN-B' }).waitFor();
       await field.press('Escape');
       await row.waitFor();
       await page.close();
