@@ -4,6 +4,7 @@ on:
     branches: [feature/ux-fix-batch01, feature/ctic-recommendation-ux]
     paths:
       - 'scripts/tests/live-expert-comparison.cjs'
+      - 'scripts/tests/live-portal-intake.cjs'
       - 'scripts/tests/isolated-workload.sql'
       - 'src/experts/**'
       - 'test/*.e2e-spec.ts'
@@ -51,7 +52,7 @@ jobs:
         if: matrix.independent_run == 1
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: bb813829e5596fbc21a4ab2cad8a22bf7eddb7e2
+          ref: 3133e7b8c95a9d9e28a5daa781f4383cff0c3817
           path: paired-frontend
           persist-credentials: false
       - name: Build paired browser client
@@ -168,8 +169,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.independent_run == 1
         with:
-          name: synthetic-admin-vi-comparison
-          path: ${{ runner.temp }}/comparison/admin-vi-*.png
+          name: synthetic-admin-portal
+          path: ${{ runner.temp }}/comparison/*.png
           if-no-files-found: error
           retention-days: 7
       - name: Record non-sensitive exact run evidence

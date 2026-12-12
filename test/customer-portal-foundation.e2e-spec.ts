@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -421,7 +422,12 @@ describeRealDatabase('Phase 3.1 Customer Portal foundation (real database e2e)',
         validationError: { target: false, value: false },
       }),
     );
-    await app.init();
+    if (process.env.CMP_BROWSER_FRONTEND && process.env.GITHUB_ACTIONS === 'true') {
+      app.enableCors({ origin: 'http://127.0.0.1:5173' });
+      await app.listen(3000, '127.0.0.1');
+    } else {
+      await app.init();
+    }
 
     prisma = app.get(PrismaService);
     jwt = app.get(JwtService);
@@ -533,19 +539,32 @@ describeRealDatabase('Phase 3.1 Customer Portal foundation (real database e2e)',
       .set('Authorization', bearer(customerToken))
       .expect(400);
 
-    await request(app.getHttpServer())
-      .patch(`/customer-portal/me/applications/${createdApplicationId}`)
-      .set('Authorization', bearer(customerToken))
-      .send({ ...payload, declaration_accepted: true })
-      .expect(200);
+    if (process.env.CMP_BROWSER_FRONTEND && process.env.GITHUB_ACTIONS === 'true') {
+      await new Promise<void>((resolve, reject) => {
+        const child = execFile(process.execPath, ['scripts/tests/live-portal-intake.cjs'],
+          { timeout: 48000 }, (error) => error ? reject(error) : resolve());
+        child.stdin?.end(JSON.stringify({
+          code: created.body.application_code,
+          session: { access_token: customerToken, user: {
+            id: ids.customerUser, username: 'p3_e2e_customer', roles: ['CUSTOMER'],
+          } },
+        }));
+      });
+    } else {
+      await request(app.getHttpServer())
+        .patch(`/customer-portal/me/applications/${createdApplicationId}`)
+        .set('Authorization', bearer(customerToken))
+        .send({ ...payload, declaration_accepted: true })
+        .expect(200);
 
-    const submit = () => request(app.getHttpServer())
-      .post(`/customer-portal/me/applications/${createdApplicationId}/submit`)
-      .set('Authorization', bearer(customerToken));
-    const attempts = await Promise.all([submit(), submit()]);
-    expect(attempts.filter(r => r.status === 201)).toHaveLength(1);
-    expect([400, 409]).toContain(attempts.find(r => r.status !== 201)?.status);
-    expect(attempts.find(r => r.status === 201)?.body.portal_status).toBe('SUBMITTED');
+      const submit = () => request(app.getHttpServer())
+        .post(`/customer-portal/me/applications/${createdApplicationId}/submit`)
+        .set('Authorization', bearer(customerToken));
+      const attempts = await Promise.all([submit(), submit()]);
+      expect(attempts.filter(r => r.status === 201)).toHaveLength(1);
+      expect([400, 409]).toContain(attempts.find(r => r.status !== 201)?.status);
+      expect(attempts.find(r => r.status === 201)?.body.portal_status).toBe('SUBMITTED');
+    }
     await request(app.getHttpServer()).patch(`/customer-portal/me/applications/${createdApplicationId}`)
       .set('Authorization', bearer(customerToken)).send(payload).expect(400);
     expect(await prisma.certification_applications.findUniqueOrThrow({

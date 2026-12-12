@@ -15,7 +15,7 @@ async function main() {
   const { chromium } = createRequire(join(frontend, 'e2e/package.json'))('@playwright/test');
   const session = JSON.parse(readFileSync(0, 'utf8'));
   const output = join(process.env.RUNNER_TEMP, 'comparison');
-  mkdirSync(output, { mode: 0o700 });
+  mkdirSync(output, { recursive: true, mode: 0o700 });
   const browser = await chromium.launch();
   try {
     for (const [width, height] of [[1366, 768], [1440, 900], [820, 1180], [390, 844]]) {
