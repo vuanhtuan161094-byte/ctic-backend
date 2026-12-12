@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
-import { existsSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, resolve, sep } from 'path';
 import type { NextFunction, Request, Response } from 'express';
@@ -602,6 +602,8 @@ describeRealDatabase('P.09 customer CAP access (real database e2e)', () => {
 
   beforeAll(async () => {
     storageRoot = resolve(tmpdir(), `ctic-p09-e2e-${randomUUID()}`);
+    mkdirSync(storageRoot, { mode: 0o700 });
+    writeFileSync(resolve(storageRoot, '.cmp-staging-only'), 'CTIC_Certification_P09_test\n', { mode: 0o600 });
     process.env.STORAGE_ROOT = storageRoot;
     ensureStorageLayout();
 

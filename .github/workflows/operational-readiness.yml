@@ -133,7 +133,10 @@ jobs:
           const report = require(process.env.RUNNER_TEMP + '/business-results.json');
           for (const suite of report.testResults.filter(s => s.status === 'failed')) {
             const detail = suite.message.match(/Browser check failed at [^\n]+/)?.[0]?.slice(0, 180) || 'Fixture or service assertion failed';
-            console.log('::error::' + require('path').basename(suite.name) + ' ' + detail);
+            const lines = [...suite.message.matchAll(/([a-z0-9-]+(?:\.e2e-spec)?\.ts):(\d+):\d+/gi)].slice(0,5).map(m => m[1]+':'+m[2]);
+            const codes = suite.message.match(/P20\d{2}|TS\d{4}|expected \d{3} [^,
+]{0,25}, got \d{3}/g) || [];
+            console.log('::error::' + require('path').basename(suite.name) + ' ' + detail + ' ' + lines.join(' ') + ' ' + codes.slice(0,3).join(' '));
           }
           JS
             fi
@@ -151,7 +154,18 @@ jobs:
             import-integrity.e2e-spec.ts \
             document-control-lifecycle.e2e-spec.ts \
             application-review-cb-capability.e2e-spec.ts \
-            surveillance-information-snapshot.e2e-spec.ts
+            surveillance-information-snapshot.e2e-spec.ts \
+            audit-team-intelligence.e2e-spec.ts \
+            commercial-management-reporting.e2e-spec.ts \
+            customer-cap-access.e2e-spec.ts \
+            customer-document-requests.e2e-spec.ts \
+            customer-organization-change.e2e-spec.ts \
+            customer-portal-foundation.e2e-spec.ts \
+            customer-user-access-request.e2e-spec.ts \
+            governance-cases.e2e-spec.ts \
+            notification-sla.e2e-spec.ts \
+            system-administration-governance.e2e-spec.ts \
+            work-items.e2e-spec.ts > "$RUNNER_TEMP/business-tests.log" 2>&1
       - uses: actions/upload-artifact@v4
         if: matrix.independent_run == 1
         with:
@@ -163,7 +177,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          node -e 'const fs=require("fs");const p=process.env.RUNNER_TEMP+"/business-results.json";if(!fs.existsSync(p))throw Error("Missing executed test report");const r=JSON.parse(fs.readFileSync(p));const evidence={backend_sha:process.env.GITHUB_SHA,independent_run:${{ matrix.independent_run }},database:"CTIC_Certification_P09_test",test_suites:r.numTotalTestSuites,passed_suites:r.numPassedTestSuites,tests:r.numTotalTests,passed:r.numPassedTests,failed:r.numFailedTests,pending:r.numPendingTests,scope:"CI_SERVICE_API_SQL_NOT_MANUAL_UAT",success:r.success};fs.writeFileSync(process.env.RUNNER_TEMP+"/business-receipt.json",JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));if(!r.success||r.numPassedTestSuites!==10||r.numPendingTests!==0)process.exitCode=1;'
+          node -e 'const fs=require("fs");const p=process.env.RUNNER_TEMP+"/business-results.json";if(!fs.existsSync(p))throw Error("Missing executed test report");const r=JSON.parse(fs.readFileSync(p));const evidence={backend_sha:process.env.GITHUB_SHA,independent_run:${{ matrix.independent_run }},database:"CTIC_Certification_P09_test",test_suites:r.numTotalTestSuites,passed_suites:r.numPassedTestSuites,tests:r.numTotalTests,passed:r.numPassedTests,failed:r.numFailedTests,pending:r.numPendingTests,scope:"CI_SERVICE_API_SQL_NOT_MANUAL_UAT",success:r.success};fs.writeFileSync(process.env.RUNNER_TEMP+"/business-receipt.json",JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));console.log("::notice::SQL suites="+r.numPassedTestSuites+", tests="+r.numPassedTests+", failed="+r.numFailedTests+", pending="+r.numPendingTests);if(!r.success||r.numTotalTestSuites!==21||r.numPassedTestSuites!==21||r.numPendingTests!==0)process.exitCode=1;'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
