@@ -72,7 +72,16 @@ async function main() {
       const row = dialog.locator(touch ? '.cmp-responsive-card' : 'tr[data-row-key]').filter({ hasText: 'Phase 4C Lead Auditor' });
       await row.getByText(/ISO 9001:2015 · Trưởng đoàn/).waitFor();
       await row.getByText(expert.eligible ? 'Có thể phân công' : 'Không thể phân công', { exact: true }).waitFor();
-      assert.ok(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth));
+      stage = 'close plan dropdown ' + width;
+      await dialog.locator('.ant-select-dropdown:visible').first().waitFor({ state: 'hidden' });
+      assert.equal(await field.getAttribute('aria-expanded'), 'false');
+      const geometry = await dialog.evaluate(async element => {
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return { content: element.scrollWidth, available: element.clientWidth };
+      });
+      stage = 'check comparison layout ' + width + ' ' + JSON.stringify(geometry);
+      assert.ok(geometry.content <= geometry.available);
       stage = 'capture ' + width;
       await dialog.screenshot({ path: join(output, 'admin-vi-' + width + '.png'), animations: 'disabled' });
       stage = 'reopen ' + width;
