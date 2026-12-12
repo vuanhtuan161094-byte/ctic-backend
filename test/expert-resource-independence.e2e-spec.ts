@@ -286,7 +286,10 @@ describeRealDatabase('Phase 4C resource availability and independence (real data
     const response = await compare(valid).expect(200);
     expect(response.body.plan.id).toBe(ids.planA);
     expect(response.body.recommendations).toEqual(expect.arrayContaining([
-      expect.objectContaining({ expert: expect.objectContaining({ id: ids.expert }) }),
+      expect.objectContaining({
+        expert: expect.objectContaining({ id: ids.expert }),
+        competencies: [{ id: ids.competency, standard_code: 'ISO 9001:2015', competency_role: 'LEAD_AUDITOR' }],
+      }),
     ]));
   });
 

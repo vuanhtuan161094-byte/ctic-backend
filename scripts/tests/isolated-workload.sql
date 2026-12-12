@@ -53,6 +53,7 @@ IF (SELECT COUNT(*) FROM dbo.customers)<>500 OR (SELECT COUNT(*) FROM dbo.expert
 
 DECLARE @tier int=1000, @prior int=0, @trial int, @start datetime2, @p50 int, @p95 int;
 DECLARE @samples TABLE (elapsed_us int);
+DECLARE @repetition int;
 DECLARE @page TABLE (id uniqueidentifier);
 WHILE @tier<=50000
 BEGIN
@@ -67,21 +68,31 @@ BEGIN
   SET @trial=0;
   WHILE @trial<21
   BEGIN
-    DELETE FROM @page;
+    -- One page often takes less than one host clock tick. Time a batch, including table-variable reuse.
+    SET @repetition=0;
     SET @start=SYSUTCDATETIME();
-    INSERT @page SELECT id FROM dbo.work_items
-    WHERE assigned_role='COORDINATOR' AND status='OPEN'
-    ORDER BY due_at,id OFFSET 50 ROWS FETCH NEXT 50 ROWS ONLY;
+    WHILE @repetition<200
+    BEGIN
+      DELETE FROM @page;
+      INSERT @page SELECT id FROM dbo.work_items
+      WHERE assigned_role='COORDINATOR' AND status='OPEN'
+      ORDER BY due_at,id OFFSET 50 ROWS FETCH NEXT 50 ROWS ONLY;
+      IF @@ROWCOUNT<>50 THROW 51104, 'Missing page rows', 1;
+      SET @repetition+=1;
+    END;
     IF @trial>0 INSERT @samples VALUES (DATEDIFF(microsecond,@start,SYSUTCDATETIME()));
-    IF (SELECT COUNT(*) FROM @page)<>50 THROW 51104, 'Missing page rows', 1;
     SET @trial+=1;
   END;
   SELECT TOP 1 @p50=PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY elapsed_us) OVER (),
                @p95=PERCENTILE_DISC(0.95) WITHIN GROUP (ORDER BY elapsed_us) OVER () FROM @samples;
-  PRINT CONCAT('::notice::Synthetic SQL page 2, 50 rows, 20 samples, work_items=',@tier,', p50_us=',@p50,', p95_us=',@p95);
+  PRINT CONCAT('::notice::Synthetic SQL page 2, 50 rows, 20 batches of 200, work_items=',@tier,', batch_p50_us=',@p50,', batch_p95_us=',@p95);
   SET @prior=@tier;
   SET @tier=IIF(@tier=1000,10000,@tier*5);
 END;
+DECLARE @first date, @last date, @payload bigint;
+SELECT @first=MIN(plan_date), @last=MAX(planned_end_date) FROM dbo.audit_plans;
+SELECT @payload=SUM(CONVERT(bigint,DATALENGTH(title))+DATALENGTH(source_key)) FROM dbo.work_items;
+PRINT CONCAT('::notice::Plan dates ',CONVERT(char(10),@first,23),' through ',CONVERT(char(10),@last,23),', work item title and source_key bytes=',@payload);
 ROLLBACK TRANSACTION;
 IF EXISTS (SELECT 1 FROM dbo.work_items) OR EXISTS (SELECT 1 FROM dbo.customers)
   THROW 51105, 'Rollback verification failed', 1;

@@ -67,6 +67,7 @@ describe('recommendation competency workflow boundary', () => {
       eligible: true, reasons: [], assignments: [], availability_periods: [], workload: { capacity_exceeded: false, assigned_mandays: 0 },
     }]]));
     const result = await service.recommendForPlan('p', 'AUDITOR');
+    expect(result.recommendations[0].competencies).toHaveLength(eligible ? 1 : 0);
     expect(result.recommendations[0].eligible).toBe(eligible);
   });
 });

@@ -70,6 +70,7 @@ async function main() {
       assert.ok(expert);
       stage = 'read candidate ' + width;
       const row = dialog.locator(touch ? '.cmp-responsive-card' : 'tr[data-row-key]').filter({ hasText: 'Phase 4C Lead Auditor' });
+      await row.getByText(/ISO 9001:2015 · Trưởng đoàn/).waitFor();
       await row.getByText(expert.eligible ? 'Có thể phân công' : 'Không thể phân công', { exact: true }).waitFor();
       assert.ok(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth));
       stage = 'capture ' + width;

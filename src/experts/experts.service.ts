@@ -1854,6 +1854,11 @@ export class ExpertsService {
                 },
                 team_role: this.normalizeUpper(teamRole),
                 required_competency_roles: requiredRoles,
+                competencies: expert.competencies.map(({ id, standard_code, competency_role }) => ({
+                    id,
+                    standard_code,
+                    competency_role,
+                })),
                 eligible,
                 match_status: matchStatus,
                 reasons,
