@@ -136,6 +136,7 @@ describeRealDatabase('P.09 customer CAP access (real database e2e)', () => {
   let tokenAdmin = '';
   let tokenAuditor = '';
   let actionAId = '';
+  let revisionId = '';
   let evidenceAId = '';
   let customerRoleId = '';
   let adminRoleId = '';
@@ -191,7 +192,7 @@ describeRealDatabase('P.09 customer CAP access (real database e2e)', () => {
     const storedFiles = await database.documentFile.findMany({
       where: {
         OR: [
-          { entity_id: { in: [ids.actionB, actionAId].filter(Boolean) } },
+          { entity_id: { in: [ids.actionB, actionAId, revisionId].filter(Boolean) } },
           { uploaded_by: { in: allUserIds } },
         ],
       },
@@ -206,7 +207,7 @@ describeRealDatabase('P.09 customer CAP access (real database e2e)', () => {
     await database.documentFile.deleteMany({
       where: {
         OR: [
-          { entity_id: { in: [ids.actionB, actionAId].filter(Boolean) } },
+          { entity_id: { in: [ids.actionB, actionAId, revisionId].filter(Boolean) } },
           { uploaded_by: { in: allUserIds } },
         ],
       },
@@ -858,12 +859,44 @@ describeRealDatabase('P.09 customer CAP access (real database e2e)', () => {
         corrective_action_plan: 'Revised corrective action plan',
       })
       .expect(201);
+    revisionId = revised.body.id;
     expect((revised.body as { version_no: number }).version_no).toBe(2);
     expect(
       await prisma.corrective_actions.count({
         where: { finding_id: ids.findingA },
       }),
     ).toBe(2);
+  });
+
+  it('binds evidence and review to the latest CAP and closes the NC only once', async () => {
+    const path = '/audit-findings/' + ids.findingA;
+    const review = (id: string) => request(app.getHttpServer())
+      .patch(path + '/corrective-actions/' + id + '/review')
+      .set('Authorization', bearer(tokenAuditor))
+      .send({ review_result: 'accepted', review_comment: 'SYN review of revised evidence' });
+    const close = () => request(app.getHttpServer()).patch(path + '/close')
+      .set('Authorization', bearer(tokenAuditor)).send({ close_comment: 'SYN NC verified' });
+    await review(actionAId).expect(409);
+    await review(revisionId).expect(400);
+    await close().expect(400);
+    await request(app.getHttpServer())
+      .post('/document-files/customer/corrective-actions/' + revisionId + '/evidence')
+      .set('Authorization', bearer(tokenA))
+      .attach('file', png, { filename: 'revision-2.png', contentType: 'image/png' }).expect(201);
+    const results = await Promise.all([review(revisionId), review(revisionId)]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    await close().expect(200);
+    await close().expect(409);
+    expect(await prisma.audit_findings.findUniqueOrThrow({
+      where: { id: ids.findingA },
+      include: { corrective_actions: { orderBy: { version_no: 'asc' } } },
+    })).toMatchObject({
+      status: 'closed', closed_by: ids.auditor, closed_at: expect.any(Date),
+      corrective_actions: [
+        { id: actionAId, status: 'revision_required', reviewed_by: ids.auditor },
+        { id: revisionId, status: 'accepted', reviewed_by: ids.auditor, submitted_by: ids.userA },
+      ],
+    });
   });
 
   it('supports admin assign, reactivate, idempotent access and soft revoke', async () => {
