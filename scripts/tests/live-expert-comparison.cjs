@@ -5,6 +5,8 @@ const { readFileSync, mkdirSync } = require('node:fs');
 const { join } = require('node:path');
 
 let stage = 'launch';
+let activePage;
+let renderError = '';
 const apiStatus = new Map();
 
 async function main() {
@@ -19,6 +21,11 @@ async function main() {
     for (const [width, height] of [[1366, 768], [1440, 900], [820, 1180], [390, 844]]) {
       const touch = width < 1200;
       const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch, locale: 'vi-VN' });
+      activePage = page;
+      page.on('pageerror', error => {
+        const property = error.message.match(/reading '([A-Za-z0-9_]+)'/)?.[1];
+        renderError = error.name + (property ? ' reading ' + property : '');
+      });
       page.setDefaultTimeout(12000);
       await page.addInitScript(value => {
         if (location.origin === 'http://127.0.0.1:5173') sessionStorage.setItem('ctic_cmp_session', JSON.stringify(value));
@@ -42,8 +49,11 @@ async function main() {
       }
       const dialog = page.getByRole('dialog', { name: 'Đối chiếu chuyên gia theo kế hoạch' });
       const field = dialog.getByRole('combobox', { name: 'Kế hoạch đối chiếu chuyên gia' });
-      stage = 'choose plan ' + width;
-      await field.press('ArrowDown');
+      stage = 'locate plan field ' + width;
+      await field.waitFor();
+      stage = 'focus plan ' + width;
+      await field.click();
+      stage = 'search plan ' + width;
       await field.fill('P4C-PLAN-A');
       stage = 'match plan option ' + width;
       await dialog.locator('.ant-select-item-option').filter({ hasText: 'P4C-PLAN-A' }).waitFor();
@@ -72,6 +82,18 @@ async function main() {
       await row.waitFor();
       await page.close();
     }
+  } catch (error) {
+    if (activePage && !activePage.isClosed()) {
+      const details = await activePage.evaluate(() => ({
+        dialogs: document.querySelectorAll('[role="dialog"]').length,
+        fields: document.querySelectorAll('.recommendation-filter-grid input').length,
+        disabled: document.querySelectorAll('.recommendation-filter-grid input:disabled').length,
+        options: document.querySelectorAll('.ant-select-item-option').length,
+        login: Boolean(document.querySelector('input[type="password"]')),
+      }));
+      stage += ' ' + renderError + ' ' + JSON.stringify(details);
+    }
+    throw error;
   } finally {
     await browser.close();
   }
