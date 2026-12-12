@@ -19,9 +19,9 @@ async function run() {
     }, session);
     step = 'open';
     await page.goto('http://127.0.0.1:5173/portal/applications');
-    const filter = page.locator('.r1-record-tools input');
+    const filter = page.locator('.r1-record-tools input.ant-input');
     await filter.fill(code);
-    const button = name => page.getByRole('button', { name, exact: true });
+    const button = name => page.getByRole('button', { name });
     step = 'declare';
     await button('Sửa').click();
     await page.locator('#declaration_accepted').check();
@@ -50,4 +50,4 @@ async function run() {
     }
   } finally { await browser.close(); }
 }
-run().catch(() => { console.error('Portal browser failed at ' + step); process.exitCode = 1; });
+run().catch(() => { console.error('Browser check failed at portal ' + step); process.exitCode = 1; });

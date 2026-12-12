@@ -52,7 +52,7 @@ jobs:
         if: matrix.independent_run == 1
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: 3133e7b8c95a9d9e28a5daa781f4383cff0c3817
+          ref: 11190807e5074dc17efd89dacb8f6ef2c1dd0f49
           path: paired-frontend
           persist-credentials: false
       - name: Build paired browser client
