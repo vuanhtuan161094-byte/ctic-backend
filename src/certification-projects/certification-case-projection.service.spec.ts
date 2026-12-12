@@ -182,6 +182,40 @@ describe('CertificationCaseProjectionService', () => {
     );
   });
 
+  it('binds team, activity, responsibility and the exact review to the selected cycle', async () => {
+    const base = dossier.dossiers[0];
+    const second = { ...base, dossier_key: 'gs1', plan_ids: ['plan-2'],
+      next_action: { ...base.next_action, plan_id: 'plan-2' } };
+    projects.getDossier.mockResolvedValueOnce({ ...dossier, dossiers: [base, second] });
+    actionAuthorization.canPerformActionWithinScope.mockReturnValue(true);
+    prisma.work_items.findMany.mockResolvedValueOnce([{
+      id:'task', title:'GS1', status:'OPEN', action_code:'technical_review.perform',
+      audit_plan_id:'plan-2', entity_type:'technical_review', entity_id:'review-2',
+      destination_path:'/projects/project-1?workspace=technical-review',
+    }]);
+    const actor = {userId:'reviewer',roles:['TECHNICAL_REVIEWER']};
+    const view = await service.getWorkspace('project-1', actor, 'gs1');
+    expect(view.current_cycle?.key).toBe('gs1');
+    expect(view.next_action?.authorized).toBe(true);
+    expect(view.next_action?.destination.query).toMatchObject({
+      audit_plan_id:'plan-2',technical_review_id:'review-2',dossier_key:'gs1',
+    });
+    await expect(service.getWorkspace('project-1',actor,'unknown')).rejects.toMatchObject({status:400});
+    await expect(service.getActivity('project-1',actor,{cycle:'unknown'})).rejects.toMatchObject({status:400});
+  });
+
+  it.each([['cap.review','plan-1'],['technical_review.perform','other-plan']])(
+    'does not substitute %s for the next action on %s', async (code,plan) => {
+      actionAuthorization.canPerformActionWithinScope.mockReturnValue(true);
+      prisma.work_items.findMany.mockResolvedValueOnce([{
+        id:'other',title:'Other task',action_code:code,status:'OPEN',audit_plan_id:plan,
+      }]);
+      const view = await service.getWorkspace('project-1',{userId:'admin',roles:['ADMIN']});
+      expect(view.allowed_actions).toHaveLength(1);
+      expect(view.next_action?.authorized).toBe(false);
+      expect(view.responsibility?.work_item_id).toBeNull();
+    });
+
   it('orders activity deterministically and paginates with occurred_at plus stable id', async () => {
     prisma.work_items.findMany.mockResolvedValue([
       {

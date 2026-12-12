@@ -50,10 +50,10 @@ export class CertificationCasesController {
   @Permissions('projects.read')
   @ApiOperation({ summary: 'Lấy read projection của hồ sơ chứng nhận' })
   @ApiOkResponse({ description: 'Certification Case workspace contract v2' })
-  async workspace(@Param('id') id: string, @Req() request: SecurityRequest) {
+  async workspace(@Param('id') id: string, @Req() request: SecurityRequest, @Query('cycle') cycle?: string) {
     const actor = this.actor(request);
     await this.resourceAccess.assertProjectAccess(id, actor);
-    return this.projection.getWorkspace(id, actor);
+    return this.projection.getWorkspace(id, actor, cycle);
   }
 
   @Get(':id/activity')

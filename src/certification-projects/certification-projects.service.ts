@@ -64,7 +64,7 @@ const dossierNextActionDefinitions: Array<{
 ];
 
 export function deriveDossierNextAction(
-    items: ReadonlyArray<{ document_key: string; status: DossierItemStatus }>,
+    items: ReadonlyArray<{ document_key: string; status: DossierItemStatus; entity_id?: string | null; action_event_id?: string | null }>,
     eventId: string | null,
     planId: string | null,
     preferred?: Partial<DossierNextAction> | null,
@@ -105,11 +105,15 @@ export function deriveDossierNextAction(
             && candidate.status !== 'not_applicable',
         );
         if (!item) continue;
+        const stage = item.document_key.startsWith('stage1_') ? 'stage1_audit_plan'
+            : item.document_key.startsWith('stage2_') || ['TECHNICAL_REVIEW', 'MAKE_DECISION', 'ISSUE_CERTIFICATE',
+                'NOTIFY_RESULT', 'COMPLETE_NC_CAP'].includes(definition.code) ? 'stage2_audit_plan' : null;
+        const stagePlan = stage ? items.find(row => row.document_key === stage) : undefined;
         return {
             code: definition.code,
             label: definition.label,
-            event_id: eventId,
-            plan_id: planId,
+            event_id: stagePlan ? stagePlan.action_event_id ?? null : eventId,
+            plan_id: stagePlan ? stagePlan.entity_id ?? null : planId,
             item_key: item.document_key,
             responsible_roles: definition.responsibleRoles,
             responsible_label: definition.responsibleLabel,
