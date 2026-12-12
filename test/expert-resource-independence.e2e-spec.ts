@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -236,7 +237,12 @@ describeRealDatabase('Phase 4C resource availability and independence (real data
       next();
     });
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, validationError: { target: false, value: false } }));
-    await app.init();
+    if (process.env.CMP_BROWSER_FRONTEND && process.env.GITHUB_ACTIONS === 'true') {
+      app.enableCors({ origin: 'http://127.0.0.1:5173' });
+      await app.listen(3000, '127.0.0.1');
+    } else {
+      await app.init();
+    }
 
     prisma = app.get(PrismaService);
     jwt = app.get(JwtService);
@@ -251,6 +257,19 @@ describeRealDatabase('Phase 4C resource availability and independence (real data
     if (prisma) await cleanup(true);
     if (app) await app.close();
   }, 180_000);
+
+  if (process.env.CMP_BROWSER_FRONTEND && process.env.GITHUB_ACTIONS === 'true') {
+    it('renders the SQL-backed plan comparison in Chromium at four widths', async () => {
+      await new Promise<void>((resolve, reject) => {
+        const child = execFile(process.execPath, ['scripts/tests/live-expert-comparison.cjs'],
+          { timeout: 115_000 }, (error) => error ? reject(error) : resolve());
+        child.stdin?.end(JSON.stringify({
+          access_token: adminToken,
+          user: { id: ids.admin, username: 'p4c_admin', full_name: 'Phase 4C Admin', roles: ['ADMIN'] },
+        }));
+      });
+    }, 120_000);
+  }
 
   it('validates recommendation filters and restricts plan comparisons to internal roles', async () => {
     const compare = (query: string, token = coordinatorToken) =>

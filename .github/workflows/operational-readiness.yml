@@ -3,6 +3,7 @@ on:
   push:
     branches: [feature/ux-fix-batch01, feature/ctic-recommendation-ux]
     paths:
+      - 'scripts/tests/live-expert-comparison.cjs'
       - 'src/experts/**'
       - 'test/expert-resource-independence.e2e-spec.ts'
       - 'scripts/install/cmp-prepare-industry*'
@@ -45,6 +46,24 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+      - uses: actions/checkout@v4
+        if: matrix.independent_run == 1
+        with:
+          repository: vuanhtuan161094-byte/ctic-frontend
+          ref: 4702fe76c05df036db62c1ff6a4744b622338f5e
+          path: paired-frontend
+          persist-credentials: false
+      - name: Build paired browser client
+        if: matrix.independent_run == 1
+        working-directory: paired-frontend
+        run: |
+          npm ci
+          npm --prefix e2e ci
+          e2e/node_modules/.bin/playwright install --with-deps chromium
+          VITE_API_BASE_URL=http://127.0.0.1:3000 npm run build
+          npm run start -- --host 127.0.0.1 --strictPort > "$RUNNER_TEMP/preview.log" 2>&1 &
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:5173/ >/dev/null
+          echo "CMP_BROWSER_FRONTEND=$PWD" >> "$GITHUB_ENV"
       - name: Create disposable SQL and fresh schema
         shell: bash
         run: |
@@ -108,6 +127,13 @@ jobs:
             document-control-lifecycle.e2e-spec.ts \
             application-review-cb-capability.e2e-spec.ts \
             surveillance-information-snapshot.e2e-spec.ts
+      - uses: actions/upload-artifact@v4
+        if: matrix.independent_run == 1
+        with:
+          name: synthetic-admin-vi-comparison
+          path: ${{ runner.temp }}/comparison/admin-vi-*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Record non-sensitive exact run evidence
         if: always()
         shell: bash
