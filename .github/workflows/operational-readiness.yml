@@ -4,6 +4,7 @@ on:
     branches: [feature/ux-fix-batch01, feature/ctic-recommendation-ux]
     paths:
       - 'scripts/tests/live-expert-comparison.cjs'
+      - 'scripts/tests/isolated-workload.sql'
       - 'src/experts/**'
       - 'test/expert-resource-independence.e2e-spec.ts'
       - 'scripts/install/cmp-prepare-industry*'
@@ -110,6 +111,12 @@ jobs:
           export DATABASE_URL="$migration" MIGRATION_DATABASE_URL="$migration" CMP_DATABASE_CONNECTION_ROLE=migration
           node node_modules/prisma/build/index.js migrate deploy
           node node_modules/prisma/build/index.js generate
+          if [[ "${{ matrix.independent_run }}" == 2 ]]; then
+            export SQLCMDPASSWORD="$runtime_password"
+            docker exec -i -e SQLCMDPASSWORD cmp-business-sql /opt/mssql-tools18/bin/sqlcmd \
+              -S localhost -U cmp_runtime -d CTIC_Certification_P09_test -C -b -f 65001 \
+              < scripts/tests/isolated-workload.sql
+          fi
       - name: Execute selected existing SQL business suites
         shell: bash
         run: |

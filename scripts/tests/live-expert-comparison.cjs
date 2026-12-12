@@ -47,8 +47,8 @@ async function main() {
       for (const code of ['P4C-PLAN-A', 'P4C-PLAN-B']) {
         assert.ok(options.some(option => option.plan_code === code));
       }
-      const dialog = page.getByRole('dialog', { name: 'Đối chiếu chuyên gia theo kế hoạch' });
-      const field = dialog.getByRole('combobox', { name: 'Kế hoạch đối chiếu chuyên gia' });
+      const dialog = page.getByRole('dialog').filter({ has: page.locator('.recommendation-filter-grid') });
+      const field = dialog.locator('.recommendation-filter-grid input[role="combobox"][aria-label="Kế hoạch đối chiếu chuyên gia"]');
       stage = 'locate plan field ' + width;
       await field.waitFor();
       stage = 'focus plan ' + width;
