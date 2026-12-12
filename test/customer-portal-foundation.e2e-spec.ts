@@ -551,14 +551,20 @@ describeRealDatabase('Phase 3.1 Customer Portal foundation (real database e2e)',
         }));
       });
     } else {
-      await request(app.getHttpServer())
+      const saved = await request(app.getHttpServer())
         .patch(`/customer-portal/me/applications/${createdApplicationId}`)
+        .set('If-Match', JSON.stringify(created.body.updated_at))
         .set('Authorization', bearer(customerToken))
         .send({ ...payload, declaration_accepted: true })
         .expect(200);
 
+      await request(app.getHttpServer())
+        .patch(`/customer-portal/me/applications/${createdApplicationId}`)
+        .set('Authorization', bearer(customerToken))
+        .set('If-Match', JSON.stringify(created.body.updated_at)).send(payload).expect(409);
       const submit = () => request(app.getHttpServer())
         .post(`/customer-portal/me/applications/${createdApplicationId}/submit`)
+        .set('If-Match', JSON.stringify(saved.body.updated_at))
         .set('Authorization', bearer(customerToken));
       const attempts = await Promise.all([submit(), submit()]);
       expect(attempts.filter(r => r.status === 201)).toHaveLength(1);

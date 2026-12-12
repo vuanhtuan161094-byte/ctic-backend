@@ -332,6 +332,12 @@ describeDatabase('Application Review + CB Capability real database E2E', () => {
         const approve = () => reviewService.review(reviewId, {
             action: 'APPROVE', expected_submitted_at: resubmitted.submitted_at!.toISOString(),
         }, ids.reviewer, ['TECHNICAL_REVIEWER']);
+        // A token issued before revocation is insufficient, including inside an active review.
+        const assignment = await prisma.user_roles.findFirstOrThrow({ where: { user_id: ids.reviewer } });
+        await prisma.user_roles.deleteMany({ where: { user_id: ids.reviewer } });
+        await expect(approve()).rejects.toMatchObject({ status: 400 });
+        expect((await prisma.application_reviews.findUniqueOrThrow({ where: { id: reviewId } })).workflow_status).toBe('SUBMITTED');
+        await prisma.user_roles.create({ data: assignment });
         const claims = await Promise.allSettled([approve(), approve()]);
         expect(claims.filter(c => c.status === 'fulfilled')).toHaveLength(1);
         expect(claims.find(c => c.status === 'rejected')).toMatchObject({ reason: { status: 409 } });
@@ -391,17 +397,31 @@ describeDatabase('Application Review + CB Capability real database E2E', () => {
             capabilityService.assertApplicationApprovedForContract(ids.application),
         ).rejects.toThrow();
 
-        await reviewService.create({
-            ...payload,
-            effective_personnel: 120,
-            submission_action: 'SUBMIT',
+        const submitRevision = () => reviewService.create({
+            ...payload, effective_personnel: 120, submission_action: 'SUBMIT',
         }, ids.preparer);
-        await reviewService.review(
-            reviewId,
-            { action: 'APPROVE', comment: 'Re-approved after material application change' },
-            ids.reviewer,
-            ['TECHNICAL_REVIEWER'],
+        const revision = await submitRevision();
+        const decide = (action: 'APPROVE' | 'RETURN', version: Date) => reviewService.review(
+            reviewId, { action, expected_submitted_at: version.toISOString(), comment: 'Recheck changed personnel' },
+            ids.reviewer, ['TECHNICAL_REVIEWER'],
         );
+        const race = await Promise.allSettled([
+            decide('RETURN', revision.submitted_at!), decide('APPROVE', revision.submitted_at!),
+        ]);
+        expect(race.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+        expect(race.find(r => r.status === 'rejected')).toMatchObject({ reason: { status: 409 } });
+        const winner = await prisma.application_reviews.findUniqueOrThrow({
+            where: { id: reviewId }, include: { workflow_actions: true, capability_snapshots: true },
+        });
+        expect(winner.workflow_actions.length).toBe(invalidated!.workflow_actions.length + 2);
+        if (race[0].status === 'fulfilled') {
+            expect(winner.workflow_status).toBe('RETURNED');
+            expect(winner.capability_snapshots).toHaveLength(1);
+            const retry = await submitRevision();
+            await decide('APPROVE', retry.submitted_at!);
+        } else {
+            expect(winner.workflow_status).toBe('APPROVED');
+        }
         const snapshotVersions = await prisma.application_review_capability_snapshots.findMany({
             where: { review_id: reviewId },
             orderBy: { approval_version: 'asc' },

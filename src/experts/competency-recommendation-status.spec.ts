@@ -31,6 +31,23 @@ describe('recommendation competency workflow boundary', () => {
       return;
     }
     const result = await service.recommendForPlan('p', teamRole as string);
+    if (eligible) {
+      const plan = await prisma.audit_plans.findUnique();
+      const project = plan.certification_projects;
+      const [primary] = project.industry_scopes;
+      project.industry_scopes.push({ ...primary, id: 'ems', management_system: 'EMS', standard_code: 'ISO 14001:2015' });
+      const partial = await service.recommendForPlan('p', teamRole as string);
+      expect(partial.recommendations[0]).toMatchObject({
+        eligible: true, coverage: { covered: 1, total: 2 }, checks: { scope_complete: false },
+      });
+      project.industry_scopes = [{ ...primary, standard_code: 'ISO 9001:2008' }];
+      expect((await service.recommendForPlan('p', teamRole as string)).recommendations[0].eligible).toBe(false);
+      project.industry_scopes = [];
+      project._count = { industry_scopes: 1 };
+      const draft = await service.recommendForPlan('p', teamRole as string);
+      expect(draft.scope_status).toBe('NEEDS_APPROVAL');
+      expect(draft.recommendations[0]).toMatchObject({ eligible: false, score_components: { missing_coverage_contribution: 0 } });
+    }
     expect(result.recommendations[0].eligible).toBe(eligible);
   });
   it.each([

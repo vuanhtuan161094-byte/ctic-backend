@@ -235,9 +235,11 @@ export class CustomerPortalService {
 
         const review = this.normalize(reviewStatus);
         if (review === 'approved') return 'ACCEPTED';
-        if (review === 'returned') {
-            return this.normalize(status) === 'submitted' ? 'SUBMITTED' : 'REVISION_REQUIRED';
-        }
+        // RETURN on a review belongs to the coordinator. Only a customer-facing
+        // revision state reopens the customer's application.
+        if (this.normalize(status) === 'revision_required') return 'REVISION_REQUIRED';
+        if (['returned', 'draft'].includes(review) &&
+            ['draft', 'under_review', 'submitted'].includes(this.normalize(status))) return 'UNDER_REVIEW';
         if (review === 'submitted') return 'UNDER_REVIEW';
 
         const application = this.normalize(status);
@@ -1620,6 +1622,7 @@ export class CustomerPortalService {
         applicationId: string,
         dto: CustomerCertificationApplicationDto,
         actor: ResourceActor,
+        version: string | undefined,
     ) {
         const customerIds =
             await this.accessibleCustomerIds(actor);
@@ -1680,6 +1683,10 @@ export class CustomerPortalService {
             );
         }
 
+        if (version !== '"' + existing.updated_at.toISOString() + '"') {
+            throw new ConflictException('Đơn đã thay đổi. Vui lòng tải lại phiên bản mới nhất.');
+        }
+
         const requestedCustomerId =
             await this.resolveCustomerId(
                 actor,
@@ -1714,6 +1721,7 @@ export class CustomerPortalService {
     async submitApplication(
         applicationId: string,
         actor: ResourceActor,
+        version: string | undefined,
     ) {
         const customerIds =
             await this.accessibleCustomerIds(actor);
@@ -1782,6 +1790,10 @@ export class CustomerPortalService {
             );
         }
 
+        if (version !== '"' + application.updated_at.toISOString() + '"') {
+            throw new ConflictException('Đơn đã thay đổi. Vui lòng tải lại phiên bản mới nhất.');
+        }
+
         await this.applications.validateOperationalStandardSelection(
             application.standard_name,
         );
@@ -1791,6 +1803,8 @@ export class CustomerPortalService {
                 where: {
                     id: application.id, status: application.status, updated_at: application.updated_at,
                     customer_id: { in: customerIds }, declaration_accepted: true,
+                    application_reviews: { none: { workflow_status: { in: portalStatus === 'REVISION_REQUIRED'
+                        ? ['SUBMITTED', 'APPROVED'] : ['DRAFT', 'RETURNED', 'SUBMITTED', 'APPROVED'] } } },
                     certification_projects: { none: {} },
                 },
                 data: { status: 'submitted' },

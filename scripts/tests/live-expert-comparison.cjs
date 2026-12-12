@@ -68,6 +68,12 @@ async function main() {
       assert.equal(data.plan.plan_code, 'P4C-PLAN-A');
       const expert = data.recommendations.find(row => row.expert.employee_code === 'P4C-EXPERT');
       assert.ok(expert);
+      if (!data.required_scopes.length) {
+        assert.equal(expert.eligible, false);
+        assert.equal(expert.score_components.missing_coverage_contribution, 0);
+        assert.ok(['NOT_CONFIGURED', 'NEEDS_APPROVAL'].includes(data.scope_status));
+        assert.doesNotMatch(await dialog.innerText(), /0\/0|Có thể phân công/);
+      }
       stage = 'read candidate ' + width;
       const row = dialog.locator(touch ? '.cmp-responsive-card' : 'tr[data-row-key]').filter({ hasText: 'Phase 4C Lead Auditor' });
       await row.getByText(/ISO 9001:2015 · Trưởng đoàn/).waitFor();
@@ -105,8 +111,12 @@ async function main() {
       assert.equal(records.items[0].title, 'P4C-APP-A');
       await page.locator('.global-search-result-row').getByRole('button').click();
       stage = 'verify application detail ' + width;
-      const form = page.locator('.application-wizard-modal');
-      await form.getByText('Thông tin đơn đăng ký ban đầu · P4C-APP-A', { exact: true }).waitFor();
+      const form = page.locator('.record-workspace');
+      await form.getByRole('heading', { name: 'P4C-APP-A', exact: true }).waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const bounds = await form.locator('footer button').last().boundingBox();
+      assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= height && bounds.x + bounds.width <= width);
+      assert.equal(await form.locator('input:disabled').count(), 0);
       assert.equal(apiStatus.get('/certification-applications'), 200);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       await page.screenshot({ path: join(output, 'admin-vi-application-' + width + '.png'), animations: 'disabled' });

@@ -619,7 +619,8 @@ export class CertificationApplicationsService {
                     where: {
                         id, customer_id: dto.customer_id, updated_at: options.portalVersion,
                         status: existing.status, certification_projects: { none: {} },
-                        application_reviews: { none: { workflow_status: { in: ['SUBMITTED', 'APPROVED'] } } },
+                        application_reviews: { none: { workflow_status: { in: existing.status?.toLowerCase() === 'revision_required'
+                            ? ['SUBMITTED', 'APPROVED'] : ['DRAFT', 'RETURNED', 'SUBMITTED', 'APPROVED'] } } },
                     },
                     data: { updated_at: new Date() },
                 });

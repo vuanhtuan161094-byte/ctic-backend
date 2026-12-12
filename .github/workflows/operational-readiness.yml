@@ -4,6 +4,7 @@ on:
     branches: [feature/ux-fix-batch01, feature/ctic-recommendation-ux]
     paths:
       - 'scripts/tests/live-expert-comparison.cjs'
+      - 'scripts/tests/r2-contact-sheet.cjs'
       - 'scripts/tests/live-portal-intake.cjs'
       - 'scripts/tests/isolated-workload.sql'
       - 'src/experts/**'
@@ -30,6 +31,9 @@ jobs:
       - run: node --test scripts/install/cmp-prepare-industry.test.cjs
 
   p08-p09-sql:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -52,7 +56,7 @@ jobs:
         if: matrix.independent_run == 1
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: 538a66d46e5dacf6decac5610a45da24cd4e1620
+          ref: 43662e3f1afb1e842939d91d5252a85a3f2ab0cc
           path: paired-frontend
           persist-credentials: false
       - name: Build paired browser client
@@ -166,6 +170,18 @@ jobs:
             notification-sla.e2e-spec.ts \
             system-administration-governance.e2e-spec.ts \
             work-items.e2e-spec.ts > "$RUNNER_TEMP/business-tests.log" 2>&1
+      - name: Retrieve synthetic R1 reference for comparison
+        if: matrix.independent_run == 1
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: synthetic-admin-portal
+          run-id: 48931678326
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/reference
+      - name: Compose redacted SQL browser contact sheet
+        if: matrix.independent_run == 1
+        run: node scripts/tests/r2-contact-sheet.cjs
       - uses: actions/upload-artifact@v4
         if: matrix.independent_run == 1
         with:
