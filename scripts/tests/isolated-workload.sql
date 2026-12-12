@@ -27,12 +27,12 @@ SELECT id,username,email,CONCAT(N'Chuyên gia thử nghiệm · 测试 · ',user
 INSERT dbo.customers (id,customer_code,tax_code,company_name)
 SELECT ref,CONCAT('SYN-',n),CONCAT('SYN-TAX-',n),CONCAT(N'Tổ chức thử nghiệm · Synthetic · 测试机构 ',n)
 FROM #numbers WHERE n <= 500;
-INSERT dbo.certification_applications (customer_id,application_code,application_date,standard_name,certification_scope)
-SELECT c.ref,CONCAT('SYN-APP-',a.n),DATEADD(day,a.n%365,'20180101'),
+INSERT dbo.certification_applications (status,customer_id,application_code,application_date,standard_name,certification_scope)
+SELECT 'accepted',c.ref,CONCAT('SYN-APP-',a.n),DATEADD(day,a.n%365,'20180101'),
        IIF(a.n%2=0,'ISO 9001:2015','ISO 14001:2015'),N'Synthetic scope · Phạm vi thử nghiệm'
 FROM #numbers a JOIN #numbers c ON c.n=1+(a.n-1)%500 WHERE a.n <= 1000;
-INSERT dbo.certification_projects (application_id,project_code,standard_name)
-SELECT id,REPLACE(application_code,'APP','PRJ'),standard_name FROM dbo.certification_applications WHERE application_code LIKE 'SYN-APP-%';
+INSERT dbo.certification_projects (status,application_id,project_code,standard_name)
+SELECT 'completed',id,REPLACE(application_code,'APP','PRJ'),standard_name FROM dbo.certification_applications WHERE application_code LIKE 'SYN-APP-%';
 
 CREATE TABLE #plans (n int PRIMARY KEY, plan_id uniqueidentifier, project_id uniqueidentifier, planned date);
 INSERT #plans
@@ -44,6 +44,7 @@ SELECT plan_id,project_id,CONCAT('SYN-PLAN-',n),planned,DATEADD(day,1,planned),
        CASE WHEN n<=1000 THEN 'stage2' WHEN n<=2000 THEN 'surveillance1' ELSE 'surveillance2' END,'completed' FROM #plans;
 -- Historical read models only. No issuance, decisions, permissions, files or outbound delivery.
 DECLARE @reviewer uniqueidentifier=(SELECT id FROM dbo.users WHERE username='synthetic-1');
+DECLARE @alternate uniqueidentifier=(SELECT id FROM dbo.users WHERE username='synthetic-3');
 DECLARE @author uniqueidentifier=(SELECT id FROM dbo.users WHERE username='synthetic-2');
 INSERT dbo.expert_work_experiences(id,expert_id,organization,position,start_date,end_date)
 SELECT NEWID(),id,CONCAT(N'SYN · Tổ chức ',y),N'Chuyên viên thử nghiệm',DATEFROMPARTS(y,1,1),DATEFROMPARTS(y+1,12,31)
@@ -51,8 +52,36 @@ FROM dbo.experts CROSS JOIN (VALUES(2015),(2017)) t(y);
 INSERT dbo.expert_training_records(id,expert_id,training_type,title,provider,start_date,end_date,duration_hours,status,
  effectiveness_method,effectiveness_score,effectiveness_result,evaluated_by,evaluated_at,created_by,created_at,updated_at)
 SELECT NEWID(),id,'INTERNAL',CONCAT(N'SYN · Đánh giá nội bộ · 内审 ',y),'SYN Training',DATEFROMPARTS(y,3,1),DATEFROMPARTS(y,3,2),16,'COMPLETED',
- 'TEST',score,IIF(score=60,'IMPROVEMENT_REQUIRED','SATISFACTORY'),@reviewer,DATEFROMPARTS(y,3,5),@author,DATEFROMPARTS(y,2,1),DATEFROMPARTS(y,3,5)
+ 'TEST',score,IIF(score=60,'IMPROVEMENT_REQUIRED','SATISFACTORY'),IIF(user_id=@reviewer,@alternate,@reviewer),DATEFROMPARTS(y,3,5),@author,DATEFROMPARTS(y,2,1),DATEFROMPARTS(y,3,5)
 FROM dbo.experts CROSS JOIN (VALUES(2019,60),(2020,85),(2021,90)) t(y,score);
+-- Synthetic snapshots only. Every assessor differs from the subject.
+INSERT dbo.expert_certificates(id,expert_id,certificate_type,certificate_name,certificate_number,issuing_organization,
+ standard_code,issue_date,expiry_date,note,created_at,updated_at)
+SELECT NEWID(),id,'TRAINING',N'SYN · Khóa học nội bộ',CONCAT('SYN-TRAIN-',employee_code,'-',y),
+ 'SYN Training',standard,DATEFROMPARTS(y,3,6),DATEFROMPARTS(y+2,3,5),N'SYN · Không có giá trị',
+ DATEFROMPARTS(y,3,6),DATEFROMPARTS(y,3,6)
+FROM dbo.experts CROSS JOIN (VALUES(2020,'ISO 9001:2015'),(2021,'ISO 14001:2015')) t(y,standard);
+INSERT dbo.expert_availability_periods(id,expert_id,start_datetime,end_datetime,availability_type,reason,created_by,created_at,updated_at)
+SELECT NEWID(),id,DATEFROMPARTS(y,3,1),DATEFROMPARTS(y,3,3),'OTHER_COMMITMENT',N'SYN · Đào tạo',@author,
+ DATEFROMPARTS(y,2,1),DATEFROMPARTS(y,2,1)
+FROM dbo.experts CROSS JOIN (VALUES(2019),(2020),(2021)) t(y);
+INSERT dbo.expert_monitoring_records(id,expert_id,monitoring_method,monitoring_content,planned_date,due_date,
+ status,performed_date,assessor_user_id,result,score,summary,required_action,next_monitoring_date,
+ created_by,completed_by,created_at,updated_at)
+SELECT NEWID(),id,'INTERVIEW',N'SYN · Theo dõi sau đào tạo',DATEFROMPARTS(y,4,5),DATEFROMPARTS(y,4,10),
+ 'COMPLETED',DATEFROMPARTS(y,4,6),reviewer,assessment,score,N'SYN · Kiểm tra hồ sơ thực hành',
+ IIF(y=2019,N'SYN · Bổ sung bài tập',NULL),DATEFROMPARTS(y+1,4,5),@author,reviewer,DATEFROMPARTS(y,3,8),DATEFROMPARTS(y,4,6)
+FROM dbo.experts CROSS JOIN (VALUES(2019,60,'IMPROVEMENT_REQUIRED'),(2020,85,'SATISFACTORY'),(2021,90,'SATISFACTORY')) t(y,score,assessment)
+CROSS APPLY (SELECT IIF(user_id=@reviewer,@alternate,@reviewer)) r(reviewer);
+IF (SELECT COUNT(*) FROM dbo.expert_monitoring_records m JOIN dbo.experts e ON e.id=m.expert_id
+    JOIN dbo.expert_training_records tr ON tr.expert_id=e.id AND YEAR(tr.start_date)=YEAR(m.planned_date)
+    JOIN dbo.expert_availability_periods av ON av.expert_id=e.id AND av.start_datetime=tr.start_date
+    WHERE m.assessor_user_id<>e.user_id AND tr.evaluated_by<>e.user_id AND m.performed_date>tr.evaluated_at
+      AND m.performed_date<=m.due_date AND tr.end_date<av.end_datetime)<>300
+ OR (SELECT COUNT(*) FROM dbo.expert_certificates WHERE expiry_date>issue_date)<>200
+ THROW 51107, 'Invalid synthetic personnel history', 1;
+PRINT '::notice::Verified 200 training credentials and 300 training, availability and independent monitoring links';
+
 INSERT dbo.certification_application_sites(application_id,site_no,site_name,address,activities,employee_count,is_headquarters)
 SELECT id,num,CONCAT(N'SYN · Cơ sở ',num),CONCAT('SYN-',application_code,'-',num),activity,25*num,IIF(num=1,1,0)
 FROM dbo.certification_applications CROSS JOIN (VALUES(1,N'Điều hành'),(2,N'Sản xuất')) t(num,activity);
@@ -61,6 +90,33 @@ SELECT plan_id,CONCAT('SYN-R-',n),DATEADD(day,2,planned),planned,DATEADD(day,1,p
  DATEADD(day,2,planned),DATEADD(day,2,planned),DATEADD(day,5,planned) FROM #plans;
 INSERT dbo.technical_reviews(id,report_id,reviewer_id,status,created_at,completed_at,updated_at)
 SELECT NEWID(),id,@reviewer,'completed',report_date,DATEADD(day,3,report_date),DATEADD(day,3,report_date) FROM dbo.reports;
+-- Two dated customer responses per finding, with review and closure before technical completion.
+INSERT dbo.audit_findings(id,report_id,finding_code,finding_type,description,objective_evidence,detected_date,due_date,
+ status,created_by,closed_by,closed_at,close_comment,created_at,updated_at)
+SELECT NEWID(),id,CONCAT('SYN-NC-',report_code),'minor_nc',N'SYN · Nhật ký bảo trì thiếu ngày ghi nhận',
+ N'SYN · Mẫu nhật ký tại cơ sở 2',audit_start_date,DATEADD(day,20,audit_start_date),'closed',
+ @author,@author,DATEADD(day,4,audit_start_date),N'SYN · Đã đối chiếu nhật ký sửa đổi',audit_start_date,DATEADD(day,4,audit_start_date)
+FROM dbo.reports;
+DECLARE @respondent uniqueidentifier=(SELECT id FROM dbo.users WHERE username='synthetic-4');
+INSERT dbo.corrective_actions(id,finding_id,version_no,root_cause,correction,corrective_action_plan,target_date,
+ status,submitted_by,submitted_at,reviewed_by,reviewed_at,review_comment,created_at,updated_at)
+SELECT NEWID(),id,v,N'SYN · Biểu ghi thiếu trường ngày',N'SYN · Bổ sung mốc thời gian',
+ IIF(v=1,N'SYN · Sửa biểu ghi',N'SYN · Sửa biểu ghi, hướng dẫn và kiểm tra mẫu tại hai cơ sở'),
+ DATEADD(day,4,detected_date),IIF(v=1,'revision_required','accepted'),@respondent,
+ DATEADD(day,2*v-1,detected_date),@author,DATEADD(day,2*v,detected_date),
+ IIF(v=1,N'SYN · Cần kiểm tra cả hai cơ sở',N'SYN · Đã đối chiếu hai cơ sở'),
+ DATEADD(day,2*v-1,detected_date),DATEADD(day,2*v,detected_date)
+FROM dbo.audit_findings CROSS JOIN (VALUES(1),(2)) t(v);
+IF (SELECT COUNT(*) FROM dbo.audit_findings f
+ JOIN dbo.corrective_actions a ON a.finding_id=f.id AND a.version_no=1 AND a.status='revision_required'
+ JOIN dbo.corrective_actions b ON b.finding_id=f.id AND b.version_no=2 AND b.status='accepted'
+ JOIN dbo.technical_reviews tr ON tr.report_id=f.report_id
+ WHERE a.submitted_at<a.reviewed_at AND a.reviewed_at<b.submitted_at AND b.submitted_at<b.reviewed_at
+ AND b.reviewed_at<=f.closed_at AND f.closed_at<tr.completed_at AND f.closed_at<=f.due_date
+ AND a.submitted_by<>a.reviewed_by AND b.submitted_by<>b.reviewed_by)<>3000
+ THROW 51108, 'Invalid synthetic response chronology', 1;
+PRINT '::notice::Verified 3000 closed synthetic findings with 6000 versioned responses and technical review chronology';
+
 INSERT dbo.certificate_series(project_id,series_code,status,created_at,updated_at)
 SELECT project_id,CONCAT('SYN-VOID-',n),'closed',DATEADD(day,10,planned),DATEADD(year,3,DATEADD(day,10,planned))
 FROM #plans WHERE n<=1000;
@@ -142,8 +198,15 @@ DECLARE @first date, @last date, @payload bigint;
 SELECT @first=MIN(plan_date), @last=MAX(planned_end_date) FROM dbo.audit_plans;
 SELECT @payload=SUM(CONVERT(bigint,DATALENGTH(title))+DATALENGTH(source_key)) FROM dbo.work_items;
 PRINT CONCAT('::notice::Plan dates ',CONVERT(char(10),@first,23),' through ',CONVERT(char(10),@last,23),', work item title and source_key bytes=',@payload);
+-- Keep the identical OPEN benchmark at all three tiers, then reconcile the historical backlog.
+UPDATE w SET status='DONE',created_at=DATEADD(day,-14,p.plan_date),completed_at=DATEADD(day,-8,p.plan_date),
+ updated_at=DATEADD(day,-8,p.plan_date),completed_by=@author
+FROM dbo.work_items w JOIN dbo.audit_plans p ON w.audit_plan_id=p.id;
+IF (SELECT COUNT(*) FROM dbo.work_items WHERE status='DONE' AND created_at<completed_at AND completed_at<=due_at)<>50000
+ THROW 51109, 'Unreconciled synthetic work items', 1;
 ROLLBACK TRANSACTION;
-IF EXISTS (SELECT 1 FROM dbo.certificates) OR EXISTS (SELECT 1 FROM dbo.expert_training_records)
+IF EXISTS (SELECT 1 FROM dbo.corrective_actions) OR EXISTS (SELECT 1 FROM dbo.expert_monitoring_records)
+   OR EXISTS (SELECT 1 FROM dbo.certificates) OR EXISTS (SELECT 1 FROM dbo.expert_training_records)
    OR EXISTS (SELECT 1 FROM dbo.work_items) OR EXISTS (SELECT 1 FROM dbo.customers)
   THROW 51105, 'Rollback verification failed', 1;
 PRINT '::notice::Rollback verified after 500 customers, 100 experts, 1000 projects, 3000 historical plans and 10000 draft document versions';

@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: f69bafc5be54bb4cf027a5127a7a16a5651adb8d
+          ref: f08931036f86d3ddb2db7dd90266669acee73c0d
           path: frontend
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -146,7 +146,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: f69bafc5be54bb4cf027a5127a7a16a5651adb8d
+          ref: f08931036f86d3ddb2db7dd90266669acee73c0d
           path: frontend-new
           fetch-depth: 0
           persist-credentials: false
