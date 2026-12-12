@@ -71,8 +71,8 @@ BEGIN
   issue_date,expire_date,status,organization_name,standard_name,certification_scope,created_at,updated_at)
  SELECT t.id,s.id,prev.id,@v,s.series_code,DATEADD(day,10,p.planned),s.updated_at,IIF(@v=1,'replaced','expired'),
   c.company_name,a.standard_name,CONCAT(N'SYN · Không có giá trị · ',a.certification_scope,' v',@v),
-  DATEADD(day,10,p.planned),IIF(@v=1,DATEADD(year,1,s.created_at),s.updated_at)
- FROM #plans p JOIN dbo.reports r ON r.audit_plan_id=p.plan_id JOIN dbo.technical_reviews t ON t.report_id=r.id
+  DATEADD(day,10,p.planned),IIF(@v=1,DATEADD(day,10,revision.planned),s.updated_at)
+ FROM #plans p JOIN #plans revision ON revision.project_id=p.project_id AND revision.n BETWEEN 1001 AND 2000 JOIN dbo.reports r ON r.audit_plan_id=p.plan_id JOIN dbo.technical_reviews t ON t.report_id=r.id
  JOIN dbo.certificate_series s ON s.project_id=p.project_id JOIN dbo.certification_projects j ON j.id=s.project_id
  JOIN dbo.certification_applications a ON a.id=j.application_id JOIN dbo.customers c ON c.id=a.customer_id
  LEFT JOIN dbo.certificates prev ON prev.certificate_series_id=s.id AND prev.version_no=@v-1
