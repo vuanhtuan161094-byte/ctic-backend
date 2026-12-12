@@ -1,3 +1,4 @@
+import { applicationReadScope } from '../src/security/application-read-scope';
 import { PrismaMssql } from '@prisma/adapter-mssql';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'crypto';
@@ -311,6 +312,15 @@ describeDatabase('Application Review + CB Capability real database E2E', () => {
         expect((await prisma.application_reviews.findUnique({ where: { id: reviewId } }))?.workflow_status).toBe('DRAFT');
         const submitted = await reviewService.create({ ...payload, submission_action: 'SUBMIT' }, ids.preparer);
         reviewId = submitted.id;
+        // The assigned reviewer can find this application even before project creation.
+        const assigned = applicationReadScope(ids.reviewer, []);
+        const unrelated = applicationReadScope(randomUUID(), []);
+        expect((await applicationService.findAll(assigned)).find(row => row.id === ids.application)
+            ?.application_reviews.map(row => row.id)).toContain(reviewId);
+        expect((await reviewService.findAll(assigned)).map(row => row.id)).toContain(reviewId);
+        expect(await applicationService.findAll(unrelated)).toEqual([]);
+        expect(await reviewService.findAll(unrelated)).toEqual([]);
+        await expect(reviewService.evaluateCapability(reviewId, unrelated)).rejects.toMatchObject({ status: 404 });
         await reviewService.review(reviewId, { action: 'RETURN', comment: 'Confirm activity' }, ids.reviewer, ['TECHNICAL_REVIEWER']);
         const resubmitted = await reviewService.create({ ...payload, submission_action: 'SUBMIT' }, ids.preparer);
         expect(resubmitted.id).toBe(reviewId);

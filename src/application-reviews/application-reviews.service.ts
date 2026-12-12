@@ -1,3 +1,4 @@
+import type { ApplicationReadScope } from '../security/application-read-scope';
 import {
     BadRequestException,
     ForbiddenException,
@@ -183,8 +184,9 @@ export class ApplicationReviewsService {
         };
     }
 
-    async findAll() {
+    async findAll(scope: ApplicationReadScope) {
         return this.prisma.application_reviews.findMany({
+            where: scope.review,
             include: {
                 certification_applications: {
                     include: {
@@ -772,7 +774,12 @@ export class ApplicationReviewsService {
         return updatedReview;
     }
 
-    evaluateCapability(reviewId: string) {
+    async evaluateCapability(reviewId: string, scope: ApplicationReadScope) {
+        const visible = await this.prisma.application_reviews.findFirst({
+            where: { AND: [{ id: reviewId }, scope.review] },
+            select: { id: true },
+        });
+        if (!visible) throw new NotFoundException('Không tìm thấy bản xem xét');
         return this.certificationBodyCapabilities.evaluateReview(reviewId);
     }
 }

@@ -1,3 +1,4 @@
+import type { ApplicationReadScope } from '../security/application-read-scope';
 import {
     BadRequestException,
     ConflictException,
@@ -73,8 +74,9 @@ export class CertificationApplicationsService {
         return `${prefix}${String(maxSequence + 1).padStart(4, '0')}`;
     }
 
-    async findAll() {
+    async findAll(scope: ApplicationReadScope) {
         return this.prisma.certification_applications.findMany({
+            where: scope.application,
             include: {
                 customers: {
                     select: {
@@ -95,6 +97,7 @@ export class CertificationApplicationsService {
                     },
                 },
                 certification_projects: {
+                    where: scope.project,
                     select: {
                         id: true,
                         project_code: true,
@@ -102,6 +105,7 @@ export class CertificationApplicationsService {
                     },
                 },
                 application_reviews: {
+                    where: scope.review,
                     include: {
                         users: {
                             select: {

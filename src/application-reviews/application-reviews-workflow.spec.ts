@@ -1,3 +1,4 @@
+import { applicationReadScope } from '../security/application-read-scope';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 import { ApplicationReviewsService } from './application-reviews.service';
@@ -111,7 +112,7 @@ describe('ApplicationReviewsService one-reviewer workflow', () => {
         }];
         prisma.application_reviews.findMany.mockResolvedValue(historical);
         const validate = (service as any).validateIndustryScopes as jest.Mock;
-        await expect(service.findAll()).resolves.toBe(historical);
+        await expect(service.findAll(applicationReadScope('staff', null))).resolves.toBe(historical);
         expect(validate).not.toHaveBeenCalled();
     });
 

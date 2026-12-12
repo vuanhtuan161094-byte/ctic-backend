@@ -33,7 +33,7 @@ async function main() {
       stage = 'open workspace ' + width;
       page.on('response', response => {
         const path = new URL(response.url()).pathname;
-        if (['/auth/me', '/audit-plans', '/experts/recommendations', '/experts'].includes(path)) {
+        if (['/me/global-search', '/certification-applications', '/auth/me', '/audit-plans', '/experts/recommendations', '/experts'].includes(path)) {
           apiStatus.set(path, response.status());
         }
       });
@@ -81,6 +81,26 @@ async function main() {
       await dialog.locator('.ant-select-item-option').filter({ hasText: 'P4C-PLAN-B' }).waitFor();
       await field.press('Escape');
       await row.waitFor();
+      stage = 'open application search ' + width;
+      await page.goto('http://127.0.0.1:5173/applications');
+      await page.locator('.global-search-trigger').click();
+      await page.locator('.global-search-category-select').selectOption('application');
+      const [search] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === '/me/global-search' && r.request().method() === 'GET'),
+        page.getByRole('textbox', { name: 'Từ khóa tìm kiếm' }).fill('P4C-APP-A'),
+      ]);
+      stage = 'verify authorized application ' + width;
+      assert.equal(search.status(), 200);
+      const records = await search.json();
+      assert.equal(records.pagination.total, 1);
+      assert.equal(records.items[0].title, 'P4C-APP-A');
+      await page.locator('.global-search-result-row').getByRole('button').click();
+      stage = 'verify application detail ' + width;
+      const form = page.locator('.application-wizard-modal');
+      await form.getByText('Thông tin đơn đăng ký ban đầu · P4C-APP-A', { exact: true }).waitFor();
+      assert.equal(apiStatus.get('/certification-applications'), 200);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await page.screenshot({ path: join(output, 'admin-vi-application-' + width + '.png'), animations: 'disabled' });
       await page.close();
     }
   } catch (error) {

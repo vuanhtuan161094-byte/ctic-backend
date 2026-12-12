@@ -1,3 +1,5 @@
+import { ResourceAccessService } from '../security/resource-access.service';
+import { resolveApplicationReadScope } from '../security/application-read-scope';
 import {
     Body,
     Controller,
@@ -49,6 +51,7 @@ type AuthenticatedRequest = {
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
 export class ApplicationReviewsController {
     constructor(
+        private readonly resources: ResourceAccessService,
         private readonly applicationReviewsService: ApplicationReviewsService,
         private readonly actionAuthorization: ActionAuthorizationService,
     ) { }
@@ -75,8 +78,10 @@ export class ApplicationReviewsController {
     @Permissions('applications.read')
     @ApiOperation({ summary: 'Lấy danh sách kết quả xem xét đăng ký' })
     @ApiOkResponse({ description: 'Danh sách kết quả xem xét hồ sơ' })
-    findAll() {
-        return this.applicationReviewsService.findAll();
+    async findAll(@Req() request: AuthenticatedRequest) {
+        const { id, roles } = this.currentUser(request);
+        const scope = await resolveApplicationReadScope(this.resources, id, roles);
+        return this.applicationReviewsService.findAll(scope);
     }
 
     @Post('capability-precheck')
@@ -97,8 +102,10 @@ export class ApplicationReviewsController {
     @Permissions('applications.read')
     @ApiOperation({ summary: 'Đánh giá năng lực tổ chức chứng nhận theo Program + IAF' })
     @ApiOkResponse({ description: 'Kết quả CAPABLE / REVIEW_REQUIRED / NOT_CAPABLE' })
-    evaluateCapability(@Param('id', ParseUUIDPipe) id: string) {
-        return this.applicationReviewsService.evaluateCapability(id);
+    async evaluateCapability(@Param('id', ParseUUIDPipe) id: string, @Req() request: AuthenticatedRequest) {
+        const actor = this.currentUser(request);
+        const scope = await resolveApplicationReadScope(this.resources, actor.id, actor.roles);
+        return this.applicationReviewsService.evaluateCapability(id, scope);
     }
 
     @Post()
