@@ -109,6 +109,7 @@ if (testUrl && !safe) throw new Error('APPLICATION REVIEW E2E refused a non-test
 
 describeDatabase('Application Review + CB Capability real database E2E', () => {
     const ids = {
+        scheme: randomUUID(),
         preparer: randomUUID(),
         reviewer: randomUUID(),
         customer: randomUUID(),
@@ -160,6 +161,9 @@ describeDatabase('Application Review + CB Capability real database E2E', () => {
         await prisma.certification_applications.deleteMany({ where: { id: ids.application } });
         await prisma.customer_user_access_history.deleteMany({ where: { customer_id: ids.customer } });
         await prisma.customer_user_access.deleteMany({ where: { customer_id: ids.customer } });
+        await prisma.standard_editions.deleteMany({ where: { scheme_id: ids.scheme } });
+        await prisma.scheme_configuration_versions.deleteMany({ where: { scheme_id: ids.scheme } });
+        await prisma.certification_schemes.deleteMany({ where: { id: ids.scheme } });
         await prisma.customers.deleteMany({ where: { id: ids.customer } });
         if (createdNaceIafMappingIds.length) {
             await prisma.nace_iaf_mappings.deleteMany({ where: { id: { in: createdNaceIafMappingIds } } });
@@ -213,6 +217,23 @@ describeDatabase('Application Review + CB Capability real database E2E', () => {
             address: 'Site A',
             status: 'active',
         } });
+        const effective_from = new Date('2020-01-01');
+        await prisma.certification_schemes.create({
+          data: {
+            id: ids.scheme, code: 'QMS', name: 'SYN · R2 QMS fixture', status: 'ACTIVE',
+            standards: { create: {
+              standard_code: 'ISO 9001', edition: '2015', standard_name: 'SYN · R2 QMS',
+              effective_from, status: 'ACTIVE',
+            } },
+            configurations: { create: {
+              version_no: 1, status: 'ACTIVE', effective_from,
+              cycle_duration_months: 36, surveillance_frequency_months: 12,
+              stage1_applicable: true, validity_duration_months: 36, renewal_window_days: 90,
+              reminder_lead_days: 30, required_audit_types: '["STAGE_1","STAGE_2"]',
+              required_decision_types: '["INITIAL"]',
+            } },
+          },
+        });
         applicationService = new CertificationApplicationsService(prisma as any);
         const entry = await applicationService.create({
             customer_id: ids.customer, application_date: '2026-08-12',
