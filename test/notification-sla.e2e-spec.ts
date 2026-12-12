@@ -145,6 +145,9 @@ describeRealDatabase(
                         ids.workItem,
                 },
             });
+            await prisma.notification_preferences.deleteMany({
+                where: { user_id: { in: [ids.userA, ids.userB] } },
+            });
             await prisma.users.deleteMany({
                 where: {
                     id: {
@@ -333,6 +336,37 @@ describeRealDatabase(
                     },
                 }),
             ).resolves.toBe(2);
+        });
+
+        it('isolates opted-in dry runs by recipient and locale without reporting delivery', async () => {
+            const input = {
+                category: 'WORK_ASSIGNED', channel: 'EMAIL', severity: 'NORMAL',
+                recipientIds: [ids.userA, ids.userB, ids.userA],
+                title: 'SYN-PRIVATE', message: 'SYN-PRIVATE', destinationPath: '/internal',
+                sourceKey: prefix + ':opt-in',
+            } as const;
+            const preview = (locale: 'vi' | 'en' | 'zh-CN') => engine.deliver({
+                ...input, recipientIds: [...input.recipientIds], locale, sourceKey: input.sourceKey + locale,
+            });
+            expect(await preview('vi')).toEqual({ delivered: 0, suppressed: 2, previews: 0 });
+            await prisma.notification_preferences.create({ data: {
+                user_id: ids.userA, category: input.category, channel: input.channel, enabled: true,
+            } });
+            for (const locale of ['vi', 'en', 'zh-CN'] as const) {
+                expect(await preview(locale)).toEqual({ delivered: 0, suppressed: 1, previews: 1 });
+                await preview(locale);
+            }
+            const rows = await prisma.notifications.findMany({
+                where: { source_key: { startsWith: input.sourceKey } },
+            });
+            expect(rows).toHaveLength(3);
+            expect(new Set(rows.map(row => row.title)).size).toBe(3);
+            expect(JSON.stringify(rows)).not.toContain('SYN-PRIVATE');
+            for (const row of rows) {
+                expect(row).toMatchObject({ user_id: ids.userA, delivery_status: 'DRY_RUN',
+                    channel: 'EMAIL', destination_path: null, context_json: null });
+                await expect(notifications.markRead(row.id, ids.userA)).rejects.toBeInstanceOf(NotFoundException);
+            }
         });
 
         it('prevents cross-user read access and keeps unread counts personal', async () => {

@@ -67,7 +67,7 @@ describe('NotificationsService ownership', () => {
         ).toHaveBeenCalledWith({
             where: {
                 id: 'notification-b',
-                user_id: 'user-a',
+                user_id: 'user-a', channel: 'IN_APP',
             },
         });
     });
@@ -112,7 +112,7 @@ describe('NotificationsService ownership', () => {
         ).toHaveBeenCalledWith(
             expect.objectContaining({
                 where: {
-                    user_id: 'user-a',
+                    user_id: 'user-a', channel: 'IN_APP',
                     status: 'unread',
                 },
             }),

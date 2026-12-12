@@ -194,14 +194,14 @@ export class NotificationsService {
         ] = await Promise.all([
             this.prisma.notifications.count({
                 where: {
-                    user_id: userId,
+                    user_id: userId, channel: 'IN_APP',
                     status: 'unread',
                 },
             }),
 
             this.prisma.notifications.count({
                 where: {
-                    user_id: userId,
+                    user_id: userId, channel: 'IN_APP',
                     status: 'unread',
                     severity: 'CRITICAL',
                 },
@@ -209,7 +209,7 @@ export class NotificationsService {
 
             this.prisma.notifications.count({
                 where: {
-                    user_id: userId,
+                    user_id: userId, channel: 'IN_APP',
                     status: 'unread',
                     severity: 'WARNING',
                 },
@@ -217,7 +217,7 @@ export class NotificationsService {
 
             this.prisma.notifications.count({
                 where: {
-                    user_id: userId,
+                    user_id: userId, channel: 'IN_APP',
                     status: 'unread',
                     severity: {
                         in: [
@@ -434,7 +434,7 @@ export class NotificationsService {
             await this.prisma.notifications.findFirst({
                 where: {
                     id,
-                    user_id: userId,
+                    user_id: userId, channel: 'IN_APP',
                 },
             });
 
@@ -472,6 +472,7 @@ export class NotificationsService {
                 where: {
                     user_id:
                         userId,
+                    channel: 'IN_APP',
                     status:
                         'unread',
                 },
