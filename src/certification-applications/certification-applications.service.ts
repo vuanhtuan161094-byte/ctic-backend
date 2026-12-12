@@ -469,7 +469,7 @@ export class CertificationApplicationsService {
         id: string,
         dto: CreateCertificationApplicationDto,
         currentUserId: string,
-        options?: { requireDeclaration?: boolean },
+        options?: { requireDeclaration?: boolean; portalVersion?: Date },
     ) {
         const existing = await this.prisma.certification_applications.findUnique({
             where: { id },
@@ -614,6 +614,17 @@ export class CertificationApplicationsService {
             : existing.status;
 
         return this.prisma.$transaction(async (tx) => {
+            if (options?.portalVersion) {
+                const guard = await tx.certification_applications.updateMany({
+                    where: {
+                        id, customer_id: dto.customer_id, updated_at: options.portalVersion,
+                        status: existing.status, certification_projects: { none: {} },
+                        application_reviews: { none: { workflow_status: { in: ['SUBMITTED', 'APPROVED'] } } },
+                    },
+                    data: { updated_at: new Date() },
+                });
+                if (guard.count !== 1) throw new ConflictException('Đơn đã thay đổi. Vui lòng tải lại trước khi sửa.');
+            }
             await tx.certification_application_sites.deleteMany({
                 where: { application_id: id },
             });

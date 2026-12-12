@@ -519,6 +519,13 @@ export class ApplicationReviewsService {
                 },
             });
 
+            if (isSubmit) {
+                await this.workItems?.completeMatchingWorkItems({
+                    actionCode: WORK_ITEM_ACTIONS.APPLICATION_INTAKE,
+                    entityType: 'certification_application',
+                    entityId: dto.application_id,
+                }, currentUserId, tx);
+            }
             if (isSubmit && reviewer) {
                 await tx.notifications.upsert({
                     where: {

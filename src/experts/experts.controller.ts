@@ -305,6 +305,18 @@ export class ExpertsController {
         return this.expertsService.createTraining(id, dto, request.user.userId);
     }
 
+    @Post(':id/trainings/:trainingId/complete')
+    @Roles('ADMIN')
+    @Permissions('experts.manage')
+    @ApiOperation({ summary: 'Ghi nhận hoàn thành đào tạo, chờ đánh giá hiệu quả' })
+    completeTraining(
+        @Param('id', ParseUUIDPipe) id: string,
+        @Param('trainingId', ParseUUIDPipe) trainingId: string,
+        @Req() request: AuthenticatedRequest,
+    ): Promise<unknown> {
+        return this.expertsService.completeTraining(id, trainingId, request.user.userId);
+    }
+
     @Post(':id/trainings/:trainingId/evaluate')
     @Roles('ADMIN')
     @Permissions('experts.manage')

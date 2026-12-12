@@ -476,14 +476,19 @@ describeRealDatabase('Phase 3.1 Customer Portal foundation (real database e2e)',
       standard_name: 'ISO 9001:2015',
       certification_scope: 'Manufacture of example products',
       headquarters_address: 'Customer A address',
+      contact_name: 'SYN · Quality team', contact_email: 'quality@example.invalid',
+      total_employee_count: 90, employee_count: 80, shift_count: 2, shift1_count: 45, shift2_count: 35,
+      certificate_languages: ['Vietnamese', 'English'],
       declaration_accepted: false,
       sites: [
         {
           site_no: 1,
           address: 'Customer A address',
           activities: 'Manufacture of example products',
-          is_headquarters: true,
+          employee_count: 45, is_headquarters: true,
         },
+        { site_no: 2, site_name: 'SYN · Warehouse', address: 'Customer A secondary address',
+          activities: 'Storage', employee_count: 35, is_headquarters: false },
       ],
     };
 
@@ -534,13 +539,22 @@ describeRealDatabase('Phase 3.1 Customer Portal foundation (real database e2e)',
       .send({ ...payload, declaration_accepted: true })
       .expect(200);
 
-    await request(app.getHttpServer())
+    const submit = () => request(app.getHttpServer())
       .post(`/customer-portal/me/applications/${createdApplicationId}/submit`)
-      .set('Authorization', bearer(customerToken))
-      .expect(201)
-      .expect((response) => {
-        expect(response.body.portal_status).toBe('SUBMITTED');
-      });
+      .set('Authorization', bearer(customerToken));
+    const attempts = await Promise.all([submit(), submit()]);
+    expect(attempts.filter(r => r.status === 201)).toHaveLength(1);
+    expect([400, 409]).toContain(attempts.find(r => r.status !== 201)?.status);
+    expect(attempts.find(r => r.status === 201)?.body.portal_status).toBe('SUBMITTED');
+    await request(app.getHttpServer()).patch(`/customer-portal/me/applications/${createdApplicationId}`)
+      .set('Authorization', bearer(customerToken)).send(payload).expect(400);
+    expect(await prisma.certification_applications.findUniqueOrThrow({
+      where: { id: createdApplicationId }, include: { sites: { orderBy: { site_no: 'asc' } } },
+    })).toMatchObject({ status: 'submitted', declaration_accepted: true, employee_count: 80,
+      sites: [{ site_no: 1, employee_count: 45 }, { site_no: 2, employee_count: 35 }] });
+    expect(await prisma.work_items.count({ where: {
+      entity_id: createdApplicationId, action_code: 'application.intake',
+    } })).toBe(1);
 
     const workItem = await prisma.work_items.findFirst({
       where: {

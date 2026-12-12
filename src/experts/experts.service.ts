@@ -1254,6 +1254,28 @@ export class ExpertsService {
         });
     }
 
+    async completeTraining(expertId: string, trainingId: string, actorId: string) {
+        if (!actorId?.trim()) throw new BadRequestException('Thiếu tài khoản thực hiện thao tác');
+        return this.prisma.$transaction(async (tx) => {
+            const where = { id: trainingId, expert_id: expertId };
+            const changed = await tx.expert_training_records.updateMany({
+                where: { ...where, status: 'PLANNED' },
+                data: { status: 'COMPLETED', completion_result: 'COMPLETED' },
+            });
+            const record = await tx.expert_training_records.findFirst({ where });
+            if (!record) throw new NotFoundException('Không tìm thấy hồ sơ đào tạo');
+            if (record.status !== 'COMPLETED') throw new ConflictException('Kế hoạch không còn hiệu lực');
+            if (changed.count) {
+                await tx.audit_logs.create({ data: {
+                    user_id: actorId, action: 'EXPERT_TRAINING_COMPLETED',
+                    entity_type: 'expert_training_record', entity_id: trainingId,
+                    details_json: JSON.stringify({ expert_id: expertId, from: 'PLANNED', to: 'COMPLETED' }),
+                } });
+            }
+            return record;
+        });
+    }
+
     async evaluateTraining(
         expertId: string,
         trainingId: string,
