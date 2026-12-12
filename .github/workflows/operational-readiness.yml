@@ -50,7 +50,7 @@ jobs:
         if: matrix.independent_run == 1
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: 4702fe76c05df036db62c1ff6a4744b622338f5e
+          ref: abbb47b3e32015d323c68a46795df819d9e9589b
           path: paired-frontend
           persist-credentials: false
       - name: Build paired browser client
@@ -114,6 +114,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          report_failure() {
+            if [[ -s "$RUNNER_TEMP/business-results.json" ]]; then
+              node <<'JS'
+          const report = require(process.env.RUNNER_TEMP + '/business-results.json');
+          for (const suite of report.testResults.filter(s => s.status === 'failed')) {
+            const detail = suite.message.match(/Browser check failed at [^\n]+/)?.[0]?.slice(0, 180) || 'Fixture or service assertion failed';
+            console.log('::error::' + require('path').basename(suite.name) + ' ' + detail);
+          }
+          JS
+            fi
+          }
+          trap report_failure ERR
           # These are disposable CI test records, not the clean installation seed.
           # Two matrix jobs use separate fresh database containers.
           node node_modules/jest/bin/jest.js --config test/jest-e2e.json --runInBand --json --outputFile="$RUNNER_TEMP/business-results.json" \

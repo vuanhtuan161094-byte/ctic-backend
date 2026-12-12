@@ -4,6 +4,9 @@ const { createRequire } = require('node:module');
 const { readFileSync, mkdirSync } = require('node:fs');
 const { join } = require('node:path');
 
+let stage = 'launch';
+const apiStatus = new Map();
+
 async function main() {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   const frontend = process.env.CMP_BROWSER_FRONTEND;
@@ -20,23 +23,36 @@ async function main() {
       await page.addInitScript(value => {
         if (location.origin === 'http://127.0.0.1:5173') sessionStorage.setItem('ctic_cmp_session', JSON.stringify(value));
       }, session);
+      stage = 'open workspace ' + width;
+      page.on('response', response => {
+        const path = new URL(response.url()).pathname;
+        if (['/auth/me', '/audit-plans', '/experts/recommendations', '/experts'].includes(path)) {
+          apiStatus.set(path, response.status());
+        }
+      });
       await page.goto('http://127.0.0.1:5173/resources/experts');
       await page.getByRole('button', { name: /Đối chiếu chuyên gia/ }).click();
       const dialog = page.getByRole('dialog', { name: 'Đối chiếu chuyên gia theo kế hoạch' });
       const field = dialog.getByRole('combobox', { name: 'Kế hoạch đối chiếu chuyên gia' });
+      stage = 'choose plan ' + width;
       await field.click();
-      const response = page.waitForResponse(r => new URL(r.url()).pathname === '/experts/recommendations' && r.request().method() === 'GET');
-      await page.getByRole('option', { name: /P4C-PLAN-A/ }).click();
-      const result = await response;
+      const [result] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === '/experts/recommendations' && r.request().method() === 'GET'),
+        page.getByRole('option', { name: /P4C-PLAN-A/ }).click(),
+      ]);
+      stage = 'validate API ' + width;
       assert.equal(result.status(), 200);
       const data = await result.json();
       assert.equal(data.plan.plan_code, 'P4C-PLAN-A');
       const expert = data.recommendations.find(row => row.expert.employee_code === 'P4C-EXPERT');
       assert.ok(expert);
+      stage = 'read candidate ' + width;
       const row = dialog.locator(touch ? '.cmp-responsive-card' : 'tr[data-row-key]').filter({ hasText: 'Phase 4C Lead Auditor' });
       await row.getByText(expert.eligible ? 'Có thể phân công' : 'Không thể phân công', { exact: true }).waitFor();
       assert.ok(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth));
+      stage = 'capture ' + width;
       await dialog.screenshot({ path: join(output, 'admin-vi-' + width + '.png'), animations: 'disabled' });
+      stage = 'reopen ' + width;
       if (touch) await field.tap();
       else await field.click();
       await page.getByRole('option', { name: /P4C-PLAN-B/ }).waitFor();
@@ -50,6 +66,6 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error(error.message);
+  console.error('Browser check failed at ' + stage + ' ' + error.name + ' ' + JSON.stringify([...apiStatus]));
   process.exitCode = 1;
 });

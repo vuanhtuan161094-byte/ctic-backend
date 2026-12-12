@@ -15,12 +15,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           path: backend
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: 4702fe76c05df036db62c1ff6a4744b622338f5e
+          ref: abbb47b3e32015d323c68a46795df819d9e9589b
           path: frontend
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -127,6 +128,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           path: backend-new
           fetch-depth: 0
           persist-credentials: false
@@ -144,7 +146,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: 4702fe76c05df036db62c1ff6a4744b622338f5e
+          ref: abbb47b3e32015d323c68a46795df819d9e9589b
           path: frontend-new
           fetch-depth: 0
           persist-credentials: false
