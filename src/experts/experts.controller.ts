@@ -161,7 +161,7 @@ export class ExpertsController {
         enum: ['TEAM_LEADER', 'AUDITOR', 'TECHNICAL_EXPERT', 'WITNESS_EVALUATOR'],
     })
     recommendForPlan(
-        @Query('plan_id') planId: string,
+        @Query('plan_id', ParseUUIDPipe) planId: string,
         @Query('team_role') teamRole: string,
     ): Promise<unknown> {
         return this.expertsService.recommendForPlan(planId, teamRole);

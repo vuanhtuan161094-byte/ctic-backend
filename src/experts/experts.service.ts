@@ -187,7 +187,7 @@ export class ExpertsService {
             WITNESS_EVALUATOR: ['WITNESS_EVALUATOR'],
         };
 
-        const roles = roleMap[this.normalizeUpper(teamRole)];
+        const roles = typeof teamRole === 'string' ? roleMap[this.normalizeUpper(teamRole)] : undefined;
 
         if (!roles) {
             throw new BadRequestException(

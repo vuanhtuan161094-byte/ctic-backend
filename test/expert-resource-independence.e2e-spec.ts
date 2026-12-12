@@ -252,6 +252,25 @@ describeRealDatabase('Phase 4C resource availability and independence (real data
     if (app) await app.close();
   }, 180_000);
 
+  it('validates recommendation filters and restricts plan comparisons to internal roles', async () => {
+    const compare = (query: string, token = coordinatorToken) =>
+      request(app.getHttpServer())
+        .get(`/experts/recommendations?${query}`)
+        .set('Authorization', bearer(token));
+
+    const valid = `plan_id=${ids.planA}&team_role=AUDITOR`;
+    await compare(valid, customerToken).expect(403);
+    await compare('team_role=AUDITOR').expect(400);
+    await compare('plan_id=invalid&team_role=AUDITOR').expect(400);
+    await compare(`${valid}&team_role=TEAM_LEADER`).expect(400);
+    await compare(`plan_id=${ids.planA}&team_role=TECHNICAL_REVIEWER`).expect(400);
+    const response = await compare(valid).expect(200);
+    expect(response.body.plan.id).toBe(ids.planA);
+    expect(response.body.recommendations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ expert: expect.objectContaining({ id: ids.expert }) }),
+    ]));
+  });
+
   it('blocks an inclusive LEAVE overlap, explains the recommendation, and allows non-overlap after cancellation', async () => {
     const created = await request(app.getHttpServer())
       .post(`/experts/${ids.expert}/availability`)

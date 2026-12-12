@@ -1,8 +1,10 @@
 name: CMP Operational Readiness
 on:
   push:
-    branches: [feature/ux-fix-batch01]
+    branches: [feature/ux-fix-batch01, feature/ctic-recommendation-ux]
     paths:
+      - 'src/experts/**'
+      - 'test/expert-resource-independence.e2e-spec.ts'
       - 'scripts/install/cmp-prepare-industry*'
       - 'scripts/install/industry-reference-candidate.cjs'
       - 'docs/uat/CMP_OPERATIONAL_READINESS.md'
@@ -33,7 +35,7 @@ jobs:
         independent_run: [1, 2]
     env:
       NODE_ENV: test
-      CMP_DATABASE_CONNECTION_ROLE: migration
+      CMP_DATABASE_CONNECTION_ROLE: runtime
       P09_DISABLE_NOTIFICATION_SCHEDULER: '1'
     steps:
       - uses: actions/checkout@v4
@@ -51,11 +53,17 @@ jobs:
           jwt="$(openssl rand -hex 48)"
           echo "::add-mask::$password"
           echo "::add-mask::$jwt"
-          url="sqlserver://127.0.0.1:1433;database=CTIC_Certification_P09_test;user=sa;password=$password;encrypt=true;trustServerCertificate=true"
-          echo "::add-mask::$url"
-          echo "TEST_DATABASE_URL=$url" >> "$GITHUB_ENV"
-          echo "DATABASE_URL=$url" >> "$GITHUB_ENV"
-          echo "MIGRATION_DATABASE_URL=$url" >> "$GITHUB_ENV"
+          runtime_password="$(openssl rand -hex 24)Aa1!"
+          migration_password="$(openssl rand -hex 24)Aa1!"
+          echo "::add-mask::$runtime_password"
+          echo "::add-mask::$migration_password"
+          base="sqlserver://127.0.0.1:1433;database=CTIC_Certification_P09_test;encrypt=true;trustServerCertificate=true"
+          runtime="$base;user=cmp_runtime;password=$runtime_password"
+          migration="$base;user=cmp_migration;password=$migration_password"
+          echo "::add-mask::$runtime"
+          echo "::add-mask::$migration"
+          echo "TEST_DATABASE_URL=$runtime" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=$runtime" >> "$GITHUB_ENV"
           echo "JWT_SECRET=$jwt" >> "$GITHUB_ENV"
           echo "STORAGE_ROOT=$RUNNER_TEMP/CTIC_Certification_P09_test" >> "$GITHUB_ENV"
           mkdir -m 700 "$RUNNER_TEMP/CTIC_Certification_P09_test"
@@ -69,7 +77,18 @@ jobs:
           docker exec cmp-business-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q "IF DB_ID(N'CTIC_Certification_P09_test') IS NOT NULL THROW 51000, 'Unexpected existing database', 1; CREATE DATABASE [CTIC_Certification_P09_test];"
           docker exec cmp-business-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q "ALTER DATABASE [CTIC_Certification_P09_test] SET AUTO_CLOSE OFF;"
           docker exec cmp-business-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -d CTIC_Certification_P09_test -Q "SELECT DB_NAME() AS database_name;"
-          export DATABASE_URL="$url" MIGRATION_DATABASE_URL="$url"
+          docker exec -i cmp-business-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -d CTIC_Certification_P09_test <<SQL
+          IF DB_NAME() <> N'CTIC_Certification_P09_test' THROW 51001, 'Wrong database', 1;
+          CREATE LOGIN cmp_runtime WITH PASSWORD='$runtime_password';
+          CREATE LOGIN cmp_migration WITH PASSWORD='$migration_password';
+          CREATE USER cmp_runtime FOR LOGIN cmp_runtime;
+          CREATE USER cmp_migration FOR LOGIN cmp_migration;
+          ALTER ROLE db_owner ADD MEMBER cmp_migration;
+          ALTER ROLE db_datareader ADD MEMBER cmp_runtime;
+          ALTER ROLE db_datawriter ADD MEMBER cmp_runtime;
+          GRANT VIEW DEFINITION TO cmp_runtime;
+          SQL
+          export DATABASE_URL="$migration" MIGRATION_DATABASE_URL="$migration" CMP_DATABASE_CONNECTION_ROLE=migration
           node node_modules/prisma/build/index.js migrate deploy
           node node_modules/prisma/build/index.js generate
       - name: Execute selected existing SQL business suites
