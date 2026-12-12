@@ -1669,38 +1669,6 @@ export class AuditFindingsService {
             );
         }
 
-        if (
-            dto.review_result ===
-            'accepted'
-        ) {
-            const evidenceCount =
-                await this.prisma.documentFile.count(
-                    {
-                        where: {
-                            entity_type:
-                                'corrective_action',
-
-                            entity_id:
-                                actionId,
-
-                            document_type:
-                                'corrective_action_evidence',
-
-                            is_current:
-                                true,
-                        },
-                    },
-                );
-
-            if (
-                evidenceCount === 0
-            ) {
-                throw new BadRequestException(
-                    'Chưa có bằng chứng thực hiện hành động khắc phục',
-                );
-            }
-        }
-
         const findingStatus =
             dto.review_result ===
                 'accepted'
@@ -1723,6 +1691,23 @@ export class AuditFindingsService {
                 });
                 if (claim.count !== 1) {
                     throw new ConflictException('Hồ sơ CAP đã thay đổi. Vui lòng tải lại.');
+                }
+
+                // Both upload paths read the finding under SERIALIZABLE. Once claimed,
+                // no replacement can commit between this comparison and the decision.
+                const files = await transaction.documentFile.findMany({
+                    where: {
+                        entity_type: 'corrective_action', entity_id: actionId,
+                        document_type: 'corrective_action_evidence', file_kind: 'attachment', is_current: true,
+                    },
+                    select: { id: true },
+                    take: 2,
+                });
+                if (files.length > 1 || files[0]?.id.toLowerCase() !== dto.expected_evidence_id?.toLowerCase()) {
+                    throw new ConflictException('Bằng chứng đã thay đổi. Hãy mở lại CAP và kiểm tra tệp hiện hành.');
+                }
+                if (dto.review_result === 'accepted' && !files.length) {
+                    throw new BadRequestException('Chưa có bằng chứng thực hiện hành động khắc phục');
                 }
 
                 const reviewedAction =

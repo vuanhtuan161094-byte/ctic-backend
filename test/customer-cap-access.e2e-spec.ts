@@ -838,7 +838,7 @@ describeRealDatabase('P.09 customer CAP access (real database e2e)', () => {
       )
       .set('Authorization', bearer(tokenAuditor))
       .send({
-        review_result: 'revision_required',
+        review_result: 'revision_required', expected_evidence_id: evidenceAId,
         review_comment: 'Please revise the action plan.',
       })
       .expect(200);
@@ -870,23 +870,33 @@ describeRealDatabase('P.09 customer CAP access (real database e2e)', () => {
 
   it('binds evidence and review to the latest CAP and closes the NC only once', async () => {
     const path = '/audit-findings/' + ids.findingA;
-    const review = (id: string) => request(app.getHttpServer())
+    const review = (id: string, expected_evidence_id?: string) => request(app.getHttpServer())
       .patch(path + '/corrective-actions/' + id + '/review')
       .set('Authorization', bearer(tokenAuditor))
-      .send({ review_result: 'accepted', review_comment: 'SYN review of revised evidence' });
+      .send({ review_result: 'accepted', expected_evidence_id, review_comment: 'SYN review of revised evidence' });
     const close = () => request(app.getHttpServer()).patch(path + '/close')
       .set('Authorization', bearer(tokenAuditor)).send({ close_comment: 'SYN NC verified' });
     await review(actionAId).expect(409);
     await review(revisionId).expect(400);
     await close().expect(400);
+    const attach = (name: string) => request(app.getHttpServer())
+      .post('/document-files/customer/corrective-actions/' + revisionId + '/evidence')
+      .set('Authorization', bearer(tokenA))
+      .attach('file', png, { filename: name, contentType: 'image/png' }).expect(201);
+    const first = await attach('revision-2.png');
+    const replacement = await attach('revision-2-final.png');
+    const currentId = (replacement.body as { id: string }).id;
+    await review(revisionId).expect(409);
+    await review(revisionId, (first.body as { id: string }).id).expect(409);
+    expect((await prisma.audit_findings.findUniqueOrThrow({ where: { id: ids.findingA } })).status).toBe('response_submitted');
+    const results = await Promise.all([review(revisionId, currentId), review(revisionId, currentId)]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
     await request(app.getHttpServer())
       .post('/document-files/customer/corrective-actions/' + revisionId + '/evidence')
       .set('Authorization', bearer(tokenA))
-      .attach('file', png, { filename: 'revision-2.png', contentType: 'image/png' }).expect(201);
-    const results = await Promise.all([review(revisionId), review(revisionId)]);
-    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
-    await close().expect(200);
-    await close().expect(409);
+      .attach('file', png, { filename: 'late.png', contentType: 'image/png' }).expect(409);
+    const closed = await Promise.all([close(), close()]);
+    expect(closed.map(r => r.status).sort()).toEqual([200, 409]);
     expect(await prisma.audit_findings.findUniqueOrThrow({
       where: { id: ids.findingA },
       include: { corrective_actions: { orderBy: { version_no: 'asc' } } },
