@@ -1,3 +1,7 @@
+import { MandayCalculationsService } from '../src/manday-calculations/manday-calculations.service';
+import { CertificationProjectsService } from '../src/certification-projects/certification-projects.service';
+import { ContractsService } from '../src/contracts/contracts.service';
+import { CommercialManagementReportingService } from '../src/commercial-management-reporting/commercial-management-reporting.service';
 import { applicationReadScope } from '../src/security/application-read-scope';
 import { PrismaMssql } from '@prisma/adapter-mssql';
 import { PrismaClient } from '@prisma/client';
@@ -108,12 +112,16 @@ describeDatabase('Application Review + CB Capability real database E2E', () => {
         preparer: randomUUID(),
         reviewer: randomUUID(),
         customer: randomUUID(),
-        application: randomUUID(),
+        application: randomUUID() as string,
     };
     let prisma: PrismaClient;
     let reviewService: ApplicationReviewsService;
     let capabilityService: CertificationBodyCapabilitiesService;
     let applicationService: CertificationApplicationsService;
+    let applicationCode = '';
+    let quotationId = '';
+    let contractId = '';
+    let projectId = '';
     let reviewId = '';
     let capabilityId = '';
     const createdRoleIds: string[] = [];
@@ -128,6 +136,18 @@ describeDatabase('Application Review + CB Capability real database E2E', () => {
         if (db[0]?.database_name !== 'CTIC_Certification_P09_test') throw new Error('Cleanup refused outside test DB.');
         await prisma.audit_logs.deleteMany({ where: { user_id: { in: [ids.preparer, ids.reviewer] } } });
         await prisma.notifications.deleteMany({ where: { user_id: { in: [ids.preparer, ids.reviewer] } } });
+        if (projectId) {
+            const rows = await prisma.manday_calculations.findMany({ where: { project_id: projectId } });
+            await prisma.manday_adjustments.deleteMany({ where: { calculation_id: { in: rows.map(row => row.id) } } });
+            await prisma.manday_calculations.deleteMany({ where: { project_id: projectId } });
+            await prisma.certification_project_scopes.deleteMany({ where: { project_id: projectId } });
+            await prisma.certification_projects.deleteMany({ where: { id: projectId } });
+        }
+        if (contractId) await prisma.contracts.deleteMany({ where: { id: contractId } });
+        if (quotationId) {
+            await prisma.quotation_line_items.deleteMany({ where: { quotation_id: quotationId } });
+            await prisma.quotations.deleteMany({ where: { id: quotationId } });
+        }
         if (reviewId) {
             await prisma.application_review_capability_snapshots.deleteMany({ where: { review_id: reviewId } });
             await prisma.application_review_actions.deleteMany({ where: { review_id: reviewId } });
@@ -193,20 +213,18 @@ describeDatabase('Application Review + CB Capability real database E2E', () => {
             address: 'Site A',
             status: 'active',
         } });
-        await prisma.certification_applications.create({ data: {
-            id: ids.application,
-            customer_id: ids.customer,
-            application_code: `APP-E2E-${ids.application.slice(0, 8)}`,
-            application_date: new Date('2026-08-12'),
-            standard_name: 'ISO 9001:2015',
-            certification_scope: 'Manufacture of plastic products',
-            declaration_accepted: true,
-            status: 'draft',
-        } });
+        applicationService = new CertificationApplicationsService(prisma as any);
+        const entry = await applicationService.create({
+            customer_id: ids.customer, application_date: '2026-08-12',
+            standard_name: 'ISO 9001:2015', certification_type: 'INITIAL',
+            headquarters_address: 'Site A', employee_count: 100, total_employee_count: 100,
+            certification_scope: 'Manufacture of plastic products', declaration_accepted: true,
+        });
+        ids.application = entry.id;
+        applicationCode = entry.application_code;
         const securityAudit = new SecurityAuditService(prisma as any);
         capabilityService = new CertificationBodyCapabilitiesService(prisma as any, securityAudit);
         reviewService = new ApplicationReviewsService(prisma as any, capabilityService, securityAudit);
-        applicationService = new CertificationApplicationsService(prisma as any);
     });
 
     afterAll(async () => {
@@ -362,7 +380,7 @@ describeDatabase('Application Review + CB Capability real database E2E', () => {
 
         await applicationService.update(ids.application, {
             customer_id: ids.customer,
-            application_code: `APP-E2E-${ids.application.slice(0, 8)}`,
+            application_code: applicationCode,
             application_date: '2026-08-12',
             certification_type: 'INITIAL',
             standard_name: 'ISO 9001:2015',
@@ -380,8 +398,11 @@ describeDatabase('Application Review + CB Capability real database E2E', () => {
                 site_name: 'Site A',
                 address: 'Site A',
                 activities: 'Manufacture of plastic products',
-                employee_count: 120,
+                employee_count: 90,
                 is_headquarters: true,
+            }, {
+                site_no: 2, site_name: 'Site B', address: 'Site B',
+                activities: 'Manufacture of plastic products', employee_count: 30, is_headquarters: false,
             }],
         }, ids.preparer);
 
@@ -428,6 +449,40 @@ describeDatabase('Application Review + CB Capability real database E2E', () => {
         });
         expect(snapshotVersions.map((item) => item.approval_version)).toEqual([1, 2]);
         await expect(capabilityService.assertApplicationApprovedForContract(ids.application)).resolves.toBeTruthy();
+
+        const suffix = ids.application.slice(0, 8);
+        const commercial = new CommercialManagementReportingService(prisma as any, new SecurityAuditService(prisma as any));
+        const quote = await commercial.createQuotation({
+            quotation_number: `QT-R2-${suffix}`, customer_id: ids.customer, application_id: ids.application,
+            quotation_date: '2026-08-24', validity_date: '2026-09-24', currency: 'VND',
+            lines: [{ description: 'Audit', quantity: '2', unit_price: '100' }],
+        }, ids.preparer);
+        quotationId = quote.id;
+        expect(Number(quote.technical_approved_mandays)).toBe(2);
+        await commercial.transitionQuotation(quote.id, 'SUBMIT_REVIEW', ids.preparer);
+        await commercial.transitionQuotation(quote.id, 'APPROVE', ids.reviewer);
+        await commercial.transitionQuotation(quote.id, 'SEND', ids.preparer);
+        await commercial.transitionQuotation(quote.id, 'ACCEPT', ids.preparer);
+        const contract = await new ContractsService(prisma as any).create({
+            customer_id: ids.customer, quotation_id: quotationId, contract_number: `CT-R2-${suffix}`,
+            sign_date: '2026-08-24', start_date: '2026-08-24', end_date: '2029-08-23',
+        });
+        contractId = contract.id;
+        const projects = new CertificationProjectsService(prisma as any, capabilityService);
+        const input = { application_id: ids.application, contract_id: contractId, project_code: `P-R2-${suffix}` };
+        await expect(projects.create({ ...input, standard_name: 'ISO 9001:2026' })).rejects.toThrow('Tiêu chuẩn khác');
+        const project = await projects.create(input);
+        projectId = project.id;
+        expect(await prisma.certification_project_scopes.count({ where: { project_id: projectId, status: 'APPROVED' } })).toBe(1);
+        await expect(projects.create(input)).rejects.toThrow();
+        const md = new MandayCalculationsService(prisma as any);
+        expect((await md.syncFromApplicationReview(projectId, ids.preparer)).created).toBe(true);
+        expect((await md.syncFromApplicationReview(projectId, ids.preparer)).created).toBe(false);
+        const rows = await prisma.manday_calculations.findMany({ where: { project_id: projectId } });
+        expect(rows).toHaveLength(1);
+        expect(rows[0].total_sites).toBe(2);
+        expect(rows[0].approved_by?.toLowerCase()).toBe(ids.reviewer.toLowerCase());
+        expect([rows[0].final_mandays, rows[0].stage1_mandays, rows[0].stage2_mandays].map(Number)).toEqual([2, 0.5, 1.5]);
 
         await capabilityService.update(capabilityId, { status: 'INACTIVE' }, ids.preparer);
         expect((await capabilityService.evaluateReview(reviewId)).overall_result).toBe('NOT_CAPABLE');
