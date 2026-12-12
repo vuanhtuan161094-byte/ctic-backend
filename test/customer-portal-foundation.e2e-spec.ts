@@ -12,6 +12,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 jest.setTimeout(60_000);
 
 const ids = {
+  scheme: randomUUID(),
   customerUser: '10000000-0000-4000-8000-000000000001',
   unmappedUser: '10000000-0000-4000-8000-000000000002',
   coordinator: '10000000-0000-4000-8000-000000000003',
@@ -190,6 +191,9 @@ describeRealDatabase('Phase 3.1 Customer Portal foundation (real database e2e)',
         ],
       },
     });
+    await database.standard_editions.deleteMany({ where: { scheme_id: ids.scheme } });
+    await database.scheme_configuration_versions.deleteMany({ where: { scheme_id: ids.scheme } });
+    await database.certification_schemes.deleteMany({ where: { id: ids.scheme } });
     await database.customers.deleteMany({
       where: { id: { in: customerIds } },
     });
@@ -482,6 +486,31 @@ describeRealDatabase('Phase 3.1 Customer Portal foundation (real database e2e)',
         },
       ],
     };
+
+    // Exercise the intake guard on an empty disposable SQL database.
+    // Never activate or overwrite an existing scheme.
+    const effective_from = new Date('2020-01-01');
+    await prisma.certification_schemes.create({
+      data: {
+        id: ids.scheme, code: 'QMS', name: 'SYN · Portal intake fixture', status: 'ACTIVE',
+        standards: { create: {
+          standard_code: 'ISO 9001', edition: '2015', standard_name: 'SYN · Portal intake',
+          effective_from, status: 'ACTIVE',
+        } },
+        configurations: { create: {
+          version_no: 1, status: 'ACTIVE', effective_from,
+          cycle_duration_months: 36, surveillance_frequency_months: 12,
+          stage1_applicable: true, validity_duration_months: 36, renewal_window_days: 90,
+          reminder_lead_days: 30, required_audit_types: '["STAGE_1","STAGE_2"]',
+          required_decision_types: '["INITIAL"]',
+        } },
+      },
+    });
+    await request(app.getHttpServer())
+      .post('/customer-portal/me/applications')
+      .set('Authorization', bearer(customerToken))
+      .send({ ...payload, standard_name: 'ISO 9001:2026' })
+      .expect(400);
 
     const created = await request(app.getHttpServer())
       .post('/customer-portal/me/applications')
