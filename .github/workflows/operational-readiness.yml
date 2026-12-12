@@ -134,8 +134,7 @@ jobs:
           for (const suite of report.testResults.filter(s => s.status === 'failed')) {
             const detail = suite.message.match(/Browser check failed at [^\n]+/)?.[0]?.slice(0, 180) || 'Fixture or service assertion failed';
             const lines = [...suite.message.matchAll(/([a-z0-9-]+(?:\.e2e-spec)?\.ts):(\d+):\d+/gi)].slice(0,5).map(m => m[1]+':'+m[2]);
-            const codes = suite.message.match(/P20\d{2}|TS\d{4}|expected \d{3} [^,
-]{0,25}, got \d{3}/g) || [];
+            const codes = suite.message.match(/P20\d{2}|TS\d{4}|expected \d{3} [a-zA-Z ]+, got \d{3}/g) || [];
             console.log('::error::' + require('path').basename(suite.name) + ' ' + detail + ' ' + lines.join(' ') + ' ' + codes.slice(0,3).join(' '));
           }
           JS
