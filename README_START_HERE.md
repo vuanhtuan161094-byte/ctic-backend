@@ -1,6 +1,6 @@
-# CTIC CMP — Codex Cloud takeover (2026-12-12)
+# CTIC CMP — Start here
 
-**Development entrypoint:** [MASTER_HANDOVER_CODEX_CLOUD.md](MASTER_HANDOVER_CODEX_CLOUD.md) and [AGENTS.md](AGENTS.md). Owner-approved scope P.08/P.09, full product/visual/SQL acceptance; task branches and PRs permitted, no main merge or production. Read the directive before coding. For a new local UAT installation use the last accepted [Business Activation handover](handover/business-activation/README.md), not the legacy DEMO launcher or SQL recovery. Runtime pins remain unchanged.
+Current development entrypoint: [AGENTS.md](AGENTS.md), the bounded current section of [AI_context.md](AI_context.md), and [Harness](harness/README.md). Verify both existing PR refs and exact evidence; load only applicable sections of the historical full mandate. Latest owner constraints prohibit new branches, Codex Cloud, main merge and production. For local UAT retain the last accepted [Business Activation handover](handover/business-activation/README.md), not legacy DEMO or SQL recovery. Runtime pins remain unchanged.
 
 ---
 

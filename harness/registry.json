@@ -205,7 +205,8 @@
         "nhan su",
         "nang luc",
         "dao tao",
-        "witness"
+        "witness",
+        "ghg competence"
       ],
       "requires": [
         "verification"
@@ -226,7 +227,6 @@
         "cap",
         "certificate",
         "chung nhan",
-        "th am xet",
         "tham xet"
       ],
       "requires": [
@@ -259,9 +259,10 @@
         "p11",
         "p 11",
         "sampling",
-        "sample",
+        "sample management",
         "lay mau",
-        "quan ly mau"
+        "quan ly mau",
+        "seal label"
       ],
       "requires": [
         "document-traceability"
@@ -276,12 +277,12 @@
       "keywords": [
         "p13",
         "p 13",
-        "ghg",
+        "ghg verification",
         "verification opinion",
-        "validation",
-        "tham tra",
-        "khi nha kinh",
-        "tham dinh"
+        "project verification",
+        "project validation",
+        "tham tra khi nha kinh",
+        "tham dinh du an"
       ],
       "requires": [
         "document-traceability"

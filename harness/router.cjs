@@ -1,5 +1,5 @@
 'use strict';
-const normalize = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const normalize = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').replace(/[^a-z0-9]+/g,' ').trim();
 function validate(reg) {
  const ids=new Set();
  for(const s of reg.skills){if(!/^[a-z0-9-]+$/.test(s.id)||ids.has(s.id)||s.path!=='.agents/skills/'+s.id+'/SKILL.md'||!s.keywords.length)throw Error('Invalid skill: '+s.id);ids.add(s.id);}
