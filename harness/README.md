@@ -1,15 +1,17 @@
-# CTIC Intelligent Skill Harness — foundation
+# CTIC Intelligent Skill Harness V2
 
-Canonical backend extension of AGENTS.md, AI_context.md and Issue #1. No provider API or extra package. Node 22/24 built-ins only. Use explicit commands; ChatGPT/GitHub connector agents can read the registry and selected SKILL.md but cannot claim CLI execution without a checkout.
+One canonical backend extension of AGENTS.md, AI_context.md and Issue #1. Node built-ins; no provider API or new packages.
 
-- node harness/cli.cjs list / search <query> / check
-- node harness/cli.cjs route review "dashboard P.09"
-- node harness/cli.cjs activate implementation "fix P.08 RBAC"
-- node harness/cli.cjs resume <frontend-checkout>
+- node harness/cli.cjs check / list
+- node harness/cli.cjs discover "UI design" (registered skills and pinned candidate references, no installation)
+- node harness/cli.cjs route review "dashboard P.09" (metadata only)
+- node harness/cli.cjs activate implementation "fix P.08 RBAC" (bootstrap + bounded checkpoint + selected skills + relevant methods; 12,000-character JSON context limit)
+- node harness/cli.cjs method restore-old-sql (BLOCKED)
+- node harness/cli.cjs resume ../ctic-frontend --remote (both clean checkout identities, branch and live HEAD match; fail closed)
 - node --test harness/router.test.cjs
 
-Activation emits selected skill text and appends a redacted event under .git/ctic-harness-activation.jsonl; no task text, secrets or uploads. A normal Git checkout is required. Routing is deterministic lexical matching, not semantic AI or live external discovery; explicit intent is required. Review all selected scopes and split large tasks. Recovery reports actual local HEADs, not remote validation. Verify GitHub exact refs and evidence before editing.
+Resume without --remote is explicitly unverified. --remote checks canonical public GitHub refs only, no writes, no credentials printed; detached CI checkout allowed only if live ref matches. Quality and manual UAT remain distinct. Activation logs redacted metadata in Git directory; no task text. Discovery is lexical, reviewed catalog, not an internet crawler. Registry admission is NO_EXECUTION; no third-party hooks/scripts installed. methods.json holds concise proven/rejected records and limits. To explicitly request a method use --method <id>; rejected method fails closed. This guard does not control arbitrary AI actions outside CLI.
 
-Upstream registry pins observed revisions and reported licenses; ADAPT means independently authored CTIC guidance, no imported script/code, no installation. Full upstream code/license/dependency audit remains required before direct adoption. Taste is primarily public web UI; no landing-page patterns in CMP. Use existing Jest/Playwright/Storybook/CI, not a second testing stack. Private source procedure references are knowledge aids, not approval. P.13 uploaded procedure is GHG verification, not evidence of PV/VAL authorization. Do not publish controlled sources.
+Pinned source review covers trees and selected instruction text, not all upstream scripts/dependencies. License notices: Taste MIT; Unslop UI by Damir Sokolovsky CC BY 4.0; Unslop copy MIT; Superpowers MIT; Agent Skills Apache 2.0; Vercel Skills and Walkinglabs MIT. Anthropic and Vercel Agent Skills require individual license checks before copying. Original CTIC guidance only.
 
-Baseline: former mandatory master directive 35,149 chars; new bootstrap is bounded plus current checkpoint and selected skills. Actual token/time savings and paired checkout test still pending. No changes to app runtime or installer pins.
+P.08 date overflow fix: baseline pure Node Date.UTC normalized four impossible input dates; patched guard rejects them while retaining valid calendar date and ISO timestamp prefix behavior. Existing service transition spec verifies no write for invalid dates. Full app gate is existing Backend Quality, not manual UAT.

@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "methods": [
+    {
+      "id": "exact-sha-evidence",
+      "state": "PROVEN",
+      "skills": [
+        "verification",
+        "context-recovery"
+      ],
+      "rule": "Use existing exact-SHA CI first; separate automated, SQL and manual UAT evidence.",
+      "evidence": [
+        "https://github.com/vuanhtuan161094-byte/ctic-backend/actions/runs/50192889089",
+        "https://github.com/vuanhtuan161094-byte/ctic-frontend/actions/runs/50192910796"
+      ],
+      "limit": "Quality only; no new SQL or manual UAT proven."
+    },
+    {
+      "id": "focused-root-cause",
+      "state": "PROVEN",
+      "skills": [
+        "systematic-debugging",
+        "p08"
+      ],
+      "rule": "Reproduce an isolated fault before patch; run focused regression in existing Quality gate.",
+      "evidence": [
+        "https://github.com/vuanhtuan161094-byte/ctic-backend/actions/runs/50192889089"
+      ],
+      "limit": "Harness tests previously verified; application fixes need their own evidence."
+    },
+    {
+      "id": "restore-old-sql",
+      "state": "REJECTED",
+      "skills": [
+        "database-migration",
+        "p08",
+        "p09"
+      ],
+      "rule": "Never restore old synthetic SQL; use isolated fresh test database.",
+      "evidence": [
+        "owner mandate; MASTER_HANDOVER_CODEX_CLOUD.md"
+      ],
+      "limit": "No override inside Harness."
+    },
+    {
+      "id": "mock-as-live",
+      "state": "REJECTED",
+      "skills": [
+        "enterprise-ui",
+        "verification",
+        "p09"
+      ],
+      "rule": "Mock browser evidence is not live SQL or owner UAT.",
+      "evidence": [
+        "owner D06; AGENTS.md"
+      ],
+      "limit": "Mock tests remain valid within their scope."
+    },
+    {
+      "id": "fake-approval",
+      "state": "REJECTED",
+      "skills": [
+        "p08",
+        "p09",
+        "security-rbac"
+      ],
+      "rule": "No fabricated competence, decision, certificate or edition authority.",
+      "evidence": [
+        "owner D01–D08; AGENTS.md"
+      ],
+      "limit": "Only isolated test fixtures with explicit identity."
+    },
+    {
+      "id": "install-unreviewed-skill",
+      "state": "REJECTED",
+      "skills": [
+        "context-recovery"
+      ],
+      "rule": "Do not execute unreviewed upstream hooks, scripts, npx or installers.",
+      "evidence": [
+        "owner skill selection policy"
+      ],
+      "limit": "Explicit separate admission required before any adoption."
+    }
+  ]
+}

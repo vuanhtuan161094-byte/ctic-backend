@@ -47,4 +47,20 @@ describe('P08 training and monitoring guarded transitions',()=>{
         expect(db.expert_training_records.update).not.toHaveBeenCalled();
         expect(db.expert_monitoring_records.update).not.toHaveBeenCalled();
     });
+    it.each(['2026-02-30','2026-04-31','2026-13-01','2026-01-00'])('rejects impossible performed date %s before any write', async performed_date => {
+        const {db,service}=harness();
+        await expect(service.completeMonitoring('expert-1','monitor-1',{performed_date,result:'SATISFACTORY'} as never,'actor')).rejects.toBeInstanceOf(BadRequestException);
+        expect(db.$transaction).not.toHaveBeenCalled();
+        expect(db.expert_monitoring_records.update).not.toHaveBeenCalled();
+    });
+    it('rejects an impossible next monitoring date before a write',async()=>{
+        const {db,service}=harness();
+        await expect(service.completeMonitoring('expert-1','monitor-1',{performed_date:'2026-02-28',next_monitoring_date:'2026-02-30',result:'SATISFACTORY'} as never,'actor')).rejects.toBeInstanceOf(BadRequestException);
+        expect(db.expert_monitoring_records.update).not.toHaveBeenCalled();
+    });
+    it.each(['2024-02-29','2026-12-18','2026-12-18T00:00:00.000Z'])('retains valid calendar input %s',async performed_date=>{
+        const {db,service}=harness();
+        await service.completeMonitoring('expert-1','monitor-1',{performed_date,result:'SATISFACTORY'} as never,'actor');
+        expect(db.expert_monitoring_records.update.mock.calls[0][0].data.performed_date.toISOString().slice(0,10)).toBe(performed_date.slice(0,10));
+    });
 });

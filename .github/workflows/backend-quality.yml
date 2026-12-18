@@ -38,6 +38,14 @@ jobs:
       - name: CTIC Harness registry and routing tests
         run: node --test harness/router.test.cjs
 
+      - name: CTIC Harness paired exact-ref recovery
+        if: github.ref == 'refs/heads/feature/ctic-recommendation-ux'
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          git clone --depth 1 --no-tags --single-branch --branch feature/ctic-recommendation-ux https://github.com/vuanhtuan161094-byte/ctic-frontend.git "$RUNNER_TEMP/ctic-frontend-peer"
+          node harness/cli.cjs resume "$RUNNER_TEMP/ctic-frontend-peer" --remote
+
       - name: Install dependencies
         run: npm ci
 

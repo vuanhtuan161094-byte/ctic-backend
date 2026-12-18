@@ -1,13 +1,11 @@
 # CURRENT CHECKPOINT — 2026-12-18
 
-Canonical CTIC CMP state (backend); frontend points here. Historical material below is not current authority.
-- Branch (both): feature/ctic-recommendation-ux. PRs backend #2 / frontend #1. Last observed runtime HEADs before Harness: cef69b322e8f9c59a54940736afc026c386f87a3 / 9153ea391cf90d5c0e81d489acd89005ce44e0b7. These are evidence anchors, not current HEAD; resolve actual refs before work.
-- Exact push CI at those anchors: backend Quality 48949270307, Operational Readiness 48949270385; frontend Quality 48949260484, Browser Quality 48949260483: success. Other release gates at this exact pair not verified here.
-- Scope D01–D08 in MASTER_HANDOVER_CODEX_CLOUD.md; latest owner overrides D07 for this task: no new branch, no main merge, no Codex Cloud, no force push, no production, no SQL restore or fake approvals. P.10/P.11/P.13 knowledge only.
-- Installer pins unchanged in handover/business-activation/release.json; production HOLD. Manual UAT, controlled master data/forms, edition-transition approval and real Windows install remain open. Do not reopen passed tests absent relevant changes.
-- Current task: Harness foundation; validate registry/router/CLI, exact SHA CI, then paired recovery and one real targeted improvement. No runtime code or business rules changed in foundation.
-- Proven: existing disposable SQL and browser gates; use exact-version evidence and test-only records. Rejected/prohibited: legacy synthetic SQL restore, demo recovery, automatic approvals, mock-as-live acceptance, unapproved edition activation. Historical evidence below.
-- Next: run node --test harness/router.test.cjs, node harness/cli.cjs resume <frontend-checkout>, reconcile both live refs; verify exact CI; choose one evidenced P.08/P.09 UX/engineering defect. Private documents require controlled access and approval.
+Canonical backend state; frontend points here. Historical material below is not current authority.
+- Branch both: feature/ctic-recommendation-ux; PRs backend #2 / frontend #1. Latest verified Quality anchors before V2: 228f1a8b7252a7dd15d9ba55dfa2c8ea48eb2f5a / d8f4239f8ad715bb4be6f2fefd8d64474d3e32c6; CI 50192889089 / 50192910796 both success. Resolve live refs; never reset to anchors.
+- V2: paired checkout verification via resume <frontend> --remote; skill discovery over pinned reviewed catalog; bounded activation including bootstrap/checkpoint/methods; rejected method guard. Existing Quality workflow checks real peer checkout on active branch. Exact V2 CI pending at commit creation.
+- Practical P.08 fix: ExpertsService.parseDate rejected only NaN, allowing Date.UTC overflow (2026-02-30 -> 2026-03-02). Compare year/month/day to reject impossible calendar dates; preserve ISO date prefix handling. Existing transition spec adds negative/no-write and valid date cases. No approval, schema or dependency change.
+- D01–D08 remain; owner override no new branch, no main merge, no force push, no Codex Cloud, no production, no old SQL or fake approvals. P.10/P.11/P.13 knowledge only. Keep installer pins, production HOLD; private master data/forms, transition authority, Windows actual install and manual UAT OPEN.
+- Proven/rejected method register: harness/methods.json. No upstream scripts installed. Next: inspect exact V2 Quality and pair recovery; if passed use Harness for operational P.08/P.09 work. Do not rerun already verified gates absent a relevant change; full SQL/visual gates required before release.
 <!-- END CURRENT CHECKPOINT -->
 
 ---

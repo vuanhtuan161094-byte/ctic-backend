@@ -77,7 +77,12 @@ export class ExpertsService {
             Number(match[3]),
         ));
 
-        if (Number.isNaN(date.getTime())) {
+        if (
+            Number.isNaN(date.getTime()) ||
+            date.getUTCFullYear() !== Number(match[1]) ||
+            date.getUTCMonth() !== Number(match[2]) - 1 ||
+            date.getUTCDate() !== Number(match[3])
+        ) {
             throw new BadRequestException(`${fieldName} không hợp lệ`);
         }
 
