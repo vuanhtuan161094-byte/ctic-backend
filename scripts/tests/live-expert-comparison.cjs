@@ -129,9 +129,11 @@ async function main() {
       await form.locator('.record-grid > div').filter({hasText:'Số địa điểm trên hồ sơ'}).locator('dd').getByText('1',{exact:true}).waitFor();
       await form.locator('.record-grid > div').filter({hasText:'Số bản ghi địa điểm'}).locator('dd').getByText('0',{exact:true}).waitFor();
       await page.screenshot({ path: join(output, 'admin-vi-application-' + width + '.png'), animations: 'disabled' });
+      stage = 'verify active application sites tab ' + width;
       await form.getByRole('tab',{name:'Địa điểm (0)',exact:true}).click();
-      await siteAlert.waitFor();
-      await form.getByText('Chưa có dữ liệu',{exact:true}).waitFor();
+      const sitesPanel = form.getByRole('tabpanel',{name:'Địa điểm (0)',exact:true});
+      await sitesPanel.locator('.record-site-discrepancy').waitFor();
+      await sitesPanel.getByText('Chưa có dữ liệu',{exact:true}).waitFor();
       await page.screenshot({ path: join(output, 'admin-vi-application-sites-' + width + '.png'), animations: 'disabled' });
       await page.close();
     }
