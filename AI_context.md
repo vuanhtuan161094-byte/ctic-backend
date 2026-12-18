@@ -1,3 +1,17 @@
+# CURRENT CHECKPOINT — 2026-12-18
+
+Canonical CTIC CMP state (backend); frontend points here. Historical material below is not current authority.
+- Branch (both): feature/ctic-recommendation-ux. PRs backend #2 / frontend #1. Last observed runtime HEADs before Harness: cef69b322e8f9c59a54940736afc026c386f87a3 / 9153ea391cf90d5c0e81d489acd89005ce44e0b7. These are evidence anchors, not current HEAD; resolve actual refs before work.
+- Exact push CI at those anchors: backend Quality 48949270307, Operational Readiness 48949270385; frontend Quality 48949260484, Browser Quality 48949260483: success. Other release gates at this exact pair not verified here.
+- Scope D01–D08 in MASTER_HANDOVER_CODEX_CLOUD.md; latest owner overrides D07 for this task: no new branch, no main merge, no Codex Cloud, no force push, no production, no SQL restore or fake approvals. P.10/P.11/P.13 knowledge only.
+- Installer pins unchanged in handover/business-activation/release.json; production HOLD. Manual UAT, controlled master data/forms, edition-transition approval and real Windows install remain open. Do not reopen passed tests absent relevant changes.
+- Current task: Harness foundation; validate registry/router/CLI, exact SHA CI, then paired recovery and one real targeted improvement. No runtime code or business rules changed in foundation.
+- Proven: existing disposable SQL and browser gates; use exact-version evidence and test-only records. Rejected/prohibited: legacy synthetic SQL restore, demo recovery, automatic approvals, mock-as-live acceptance, unapproved edition activation. Historical evidence below.
+- Next: run node --test harness/router.test.cjs, node harness/cli.cjs resume <frontend-checkout>, reconcile both live refs; verify exact CI; choose one evidenced P.08/P.09 UX/engineering defect. Private documents require controlled access and approval.
+<!-- END CURRENT CHECKPOINT -->
+
+---
+
 # CURRENT AUTHORITY — 2026-12-12
 
 Read [MASTER_HANDOVER_CODEX_CLOUD.md](MASTER_HANDOVER_CODEX_CLOUD.md) first. It supersedes conflicting October 2026 environment, DEMO/SQL and branch instructions below. The owner deleted old synthetic SQL. Do not restore it. Current scope is P.08/P.09 only; new task branches/PRs permitted; no main merge or production. Current exact runtime checkpoints and known Browser FAIL are in the master directive. Historical sections below are retained for evidence, not current instructions.
