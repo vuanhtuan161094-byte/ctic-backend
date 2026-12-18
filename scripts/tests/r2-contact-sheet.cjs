@@ -7,10 +7,11 @@ const { chromium } = createRequire(join(process.env.CMP_BROWSER_FRONTEND,'e2e/pa
 async function run() {
   const base = process.env.RUNNER_TEMP;
   const rows = [
-    ['admin-vi-application-1440','01   Application · 1440','Read-only record and visible review action'],
-    ['portal-390','02   Portal · 390','Status, next action and site groups'],
-    ['admin-vi-1440','03   Expert comparison · 1440','Explicit scope blocker'],
-    ['admin-vi-390','04   Expert comparison · 390','Same scope blocker on mobile'],
+    ['admin-vi-application-1440','01   Application · 1440','Record count vs site detail count'],
+    ['admin-vi-application-390','02   Application · 390','Same discrepancy on mobile'],
+    ['portal-390','03   Portal · 390','Status, next action and site groups'],
+    ['admin-vi-1440','04   Expert comparison · 1440','Explicit scope blocker'],
+    ['admin-vi-390','05   Expert comparison · 390','Same scope blocker on mobile'],
   ];
   const hasBase = rows.every(([name])=>existsSync(join(base,'reference',name+'.png')));
   const image = (dir,name)=>'<img src="data:image/png;base64,'+readFileSync(join(base,dir,name+'.png')).toString('base64')+'">';

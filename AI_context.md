@@ -1,10 +1,10 @@
 # CURRENT CHECKPOINT — 2026-12-18
 
-Canonical backend state; frontend points here. Branch both feature/ctic-recommendation-ux; PRs backend #2 / frontend #1. Resolve live refs, never reset.
-- Verified prior pair c5fc9203484f14434e384aee84f607a681619c22 / 103c419dd02eda7b5995523c7899b357dc9d5769: Backend Quality 50213759858, Operational Readiness 50213759891 (SQL 85/85 and 84/84; browser exact pair), frontend Quality 50213723410 and both dependency audits PASS. Browser Quality 50213723408 was running at initial recovery.
-- Current UX: frontend c8c3e728ef9d5280c4e44f275f878e00c1cc57e9 makes plan scope blocker explicit in header and candidate coverage; no eligibility/appointment authority change. Pending scope stays unverified even if API supplies provisional scopes. vi/en/zh-CN. Existing controlled browser spec covers missing and pending cases. Backend changes only test evidence, exact frontend pin and checkpoint; existing Operational Readiness captures same synthetic SQL role/viewports before/after from run 50213759891. No runtime backend changes.
-- Harness V2 unchanged; use enterprise-ui, p08, p09, verification. Do not rerun unchanged gates or expand QA. Next: inspect latest exact CI and compare actual screenshots, then operational UI/UAT priorities. No claims until evidence. P.09 declared vs recorded site count should be clarified only after confirming source semantics.
-- D01–D08 remain; no new branch, main merge, force push, Codex, production, old SQL, fake approvals, new modules or installer repin. Production HOLD; controlled source authority, manual UAT and real Windows install remain OPEN.
+Canonical backend state; frontend points here. Both feature/ctic-recommendation-ux; PRs backend #2 / frontend #1. Resolve live refs.
+- Verified prior pair cf2819c44541f226893ae61f0479e269933f7475 / c8c3e728ef9d5280c4e44f275f878e00c1cc57e9: CI 50215051639 SQL 85/85 and 84/84; Browser 50214943276 191 passed, 9 skipped; both Quality PASS. Artifact 17190482771 actual SQL Chromium inspected desktop/mobile: P.08 expert comparison visual accepted for tested scope; do not reopen without regression.
+- P.09 Application Record: baseline SQL image shows site_count=1 but sites=[]; backend create/update derives count from normalized sites. Frontend 055526b1dbb1d59c96ed52f4db804957f331834a explicitly distinguishes stored count from detail count, warning only when both known and disagree; unknown relation != zero. Same summary on overview and sites tab, vi/en/zh-CN. No repair of legacy records, no approval logic change. Backend test-only changes pin exact frontend and reference prior screenshot artifact; captures overview and sites detail. Check actual CI/after images before visual acceptance.
+- Harness V2 unchanged, enterprise-ui/P.08/P.09/verification guidance. Next: inspect latest CI/artifact; only correct actual issues; continue operator UX/UAT. No mass refactor or QA expansion.
+- D01–D08 remain; no new branch/main merge/force push/Codex/production/old SQL/fake approval/new module/installer repin. Production HOLD; controlled source authority, manual UAT and actual Windows install OPEN.
 <!-- END CURRENT CHECKPOINT -->
 
 ---

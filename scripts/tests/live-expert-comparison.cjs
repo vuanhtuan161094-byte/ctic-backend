@@ -124,7 +124,15 @@ async function main() {
       assert.equal(await form.locator('input:disabled').count(), 0);
       assert.equal(apiStatus.get('/certification-applications'), 200);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      const siteAlert = form.locator('.record-site-discrepancy:visible');
+      await siteAlert.waitFor();
+      await form.locator('.record-grid > div').filter({hasText:'Số địa điểm trên hồ sơ'}).locator('dd').getByText('1',{exact:true}).waitFor();
+      await form.locator('.record-grid > div').filter({hasText:'Số bản ghi địa điểm'}).locator('dd').getByText('0',{exact:true}).waitFor();
       await page.screenshot({ path: join(output, 'admin-vi-application-' + width + '.png'), animations: 'disabled' });
+      await form.getByRole('tab',{name:'Địa điểm (0)',exact:true}).click();
+      await siteAlert.waitFor();
+      await form.getByText('Chưa có dữ liệu',{exact:true}).waitFor();
+      await page.screenshot({ path: join(output, 'admin-vi-application-sites-' + width + '.png'), animations: 'disabled' });
       await page.close();
     }
   } catch (error) {
