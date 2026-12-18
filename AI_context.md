@@ -1,11 +1,11 @@
 # CURRENT CHECKPOINT — 2026-12-18
 
 Canonical backend state; frontend points here. Historical material below is not current authority.
-- Branch both: feature/ctic-recommendation-ux; PRs backend #2 / frontend #1. Latest verified Quality anchors before V2: 228f1a8b7252a7dd15d9ba55dfa2c8ea48eb2f5a / d8f4239f8ad715bb4be6f2fefd8d64474d3e32c6; CI 50192889089 / 50192910796 both success. Resolve live refs; never reset to anchors.
-- V2: paired checkout verification via resume <frontend> --remote; skill discovery over pinned reviewed catalog; bounded activation including bootstrap/checkpoint/methods; rejected method guard. Existing Quality workflow checks real peer checkout on active branch. Exact V2 CI pending at commit creation.
-- Practical P.08 fix: ExpertsService.parseDate rejected only NaN, allowing Date.UTC overflow (2026-02-30 -> 2026-03-02). Compare year/month/day to reject impossible calendar dates; preserve ISO date prefix handling. Existing transition spec adds negative/no-write and valid date cases. No approval, schema or dependency change.
-- D01–D08 remain; owner override no new branch, no main merge, no force push, no Codex Cloud, no production, no old SQL or fake approvals. P.10/P.11/P.13 knowledge only. Keep installer pins, production HOLD; private master data/forms, transition authority, Windows actual install and manual UAT OPEN.
-- Proven/rejected method register: harness/methods.json. No upstream scripts installed. Next: inspect exact V2 Quality and pair recovery; if passed use Harness for operational P.08/P.09 work. Do not rerun already verified gates absent a relevant change; full SQL/visual gates required before release.
+- Branch both: feature/ctic-recommendation-ux; PRs backend #2 / frontend #1. Verified previous runtime anchors d8134ca32fb603846cfc3497d0d2738903d4e122 / d8f4239f8ad715bb4be6f2fefd8d64474d3e32c6; CI 50197240259 / 50197240319 / 50192910796 success. SQL 21 suites each, 85/85 and 84/84; browser paired with 9153ea39 (not the latest frontend ref).
+- Harness V2 unchanged; paired recovery, 14/14 Harness tests and P.08 calendar fix verified. Current task: repository/performance optimization. Frontend aeaf7809320d023aa73fe5af2a42c0fc5a7ce28b adds cache and bundle measurement; backend summary query 4 -> 1, duplicate Prisma generate removed, SQL npm cache and correct frontend pin, dependency-audit active branch coverage. Check actual latest exact CI; no release claim.
+- Baseline: backend 981/981 tests, 2 Prisma generations in Quality; frontend 513/513 tests, lint ~46s, typechecks ~10s each, build 932ms; 120 JS assets ~3053.79 kB / gzip ~962.99 kB (rounded Vite log). SQL workload on 50k work items p95 65.342ms (synthetic batch, not API latency). Frontend npm ci reports one moderate advisory; audit details needed before dependency changes.
+- D01–D08; no new branch, main merge, force push, Codex, production, old SQL, fake approvals, new modules. No schema or lockfile changes in optimization. Keep installer pins and production HOLD. Private sources, edition authority, manual UAT and owner Windows install remain OPEN.
+- Next: inspect exact Quality, dependency audits and SQL regression, compare measured timings and bundle; do not rerun unchanged gates. Resolve actual advisory/failed checks before release. Use Harness V2, no parallel harness.
 <!-- END CURRENT CHECKPOINT -->
 
 ---

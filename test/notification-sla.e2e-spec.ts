@@ -414,6 +414,33 @@ describeRealDatabase(
                 .toBe(2);
             expect(summaryB.total)
                 .toBe(1);
+
+            // Compare new single-statement projection with the four legacy
+            // Prisma counts on the same isolated, stable fixture.
+            await prisma.notifications.createMany({
+                data: [
+                    { severity: 'CRITICAL', channel: 'IN_APP', status: 'unread' },
+                    { severity: 'WARNING', channel: 'IN_APP', status: 'unread' },
+                    { severity: 'INFO', channel: 'IN_APP', status: 'unread' },
+                    { severity: 'NORMAL', channel: 'IN_APP', status: 'read' },
+                    { severity: 'CRITICAL', channel: 'EMAIL', status: 'unread' },
+                ].map((row, index) => ({
+                    ...row, user_id: ids.userA, source_key: `${prefix}:perf-${index}`,
+                    notification_type: 'work_assigned', category: 'WORK_ASSIGNED',
+                    title: 'Synthetic summary check', message: 'Synthetic CI fixture',
+                    delivery_status: row.channel === 'EMAIL' ? 'DRY_RUN' : 'DELIVERED',
+                })),
+            });
+            for (const userId of [ids.userA, ids.userB, randomUUID()]) {
+                const where = { user_id: userId, channel: 'IN_APP', status: 'unread' };
+                const [total, critical, warning, info] = await Promise.all([
+                    prisma.notifications.count({ where }),
+                    prisma.notifications.count({ where: { ...where, severity: 'CRITICAL' } }),
+                    prisma.notifications.count({ where: { ...where, severity: 'WARNING' } }),
+                    prisma.notifications.count({ where: { ...where, severity: { in: ['INFO', 'NORMAL'] } } }),
+                ]);
+                expect(await notifications.getUnreadSummary(userId)).toEqual({ total, critical, warning, info });
+            }
         });
     },
 );

@@ -8,6 +8,7 @@ on:
       - 'scripts/tests/live-portal-intake.cjs'
       - 'scripts/tests/isolated-workload.sql'
       - 'src/experts/**'
+      - 'src/notifications/**'
       - 'test/*.e2e-spec.ts'
       - 'scripts/install/cmp-prepare-industry*'
       - 'scripts/install/industry-reference-candidate.cjs'
@@ -51,12 +52,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
       - run: npm ci
       - uses: actions/checkout@v4
         if: matrix.independent_run == 1
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: 9153ea391cf90d5c0e81d489acd89005ce44e0b7
+          ref: aeaf7809320d023aa73fe5af2a42c0fc5a7ce28b
           path: paired-frontend
           persist-credentials: false
       - name: Build paired browser client
@@ -193,7 +196,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          node -e 'const fs=require("fs");const p=process.env.RUNNER_TEMP+"/business-results.json";if(!fs.existsSync(p))throw Error("Missing executed test report");const r=JSON.parse(fs.readFileSync(p));const evidence={backend_sha:process.env.GITHUB_SHA,independent_run:${{ matrix.independent_run }},database:"CTIC_Certification_P09_test",test_suites:r.numTotalTestSuites,passed_suites:r.numPassedTestSuites,tests:r.numTotalTests,passed:r.numPassedTests,failed:r.numFailedTests,pending:r.numPendingTests,scope:"CI_SERVICE_API_SQL_NOT_MANUAL_UAT",success:r.success};fs.writeFileSync(process.env.RUNNER_TEMP+"/business-receipt.json",JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));console.log("::notice::SQL suites="+r.numPassedTestSuites+", tests="+r.numPassedTests+", failed="+r.numFailedTests+", pending="+r.numPendingTests);if(!r.success||r.numTotalTestSuites!==21||r.numPassedTestSuites!==21||r.numPendingTests!==0)process.exitCode=1;'
+          node -e 'const fs=require("fs");const p=process.env.RUNNER_TEMP+"/business-results.json";if(!fs.existsSync(p))throw Error("Missing executed test report");const r=JSON.parse(fs.readFileSync(p));const evidence={backend_sha:process.env.GITHUB_SHA,independent_run:${{ matrix.independent_run }},database:"CTIC_Certification_P09_test",test_suites:r.numTotalTestSuites,passed_suites:r.numPassedTestSuites,tests:r.numTotalTests,passed:r.numPassedTests,failed:r.numFailedTests,pending:r.numPendingTests,frontend_sha:${{ matrix.independent_run }}===1?"aeaf7809320d023aa73fe5af2a42c0fc5a7ce28b":null,scope:"CI_SERVICE_API_SQL_NOT_MANUAL_UAT",success:r.success};fs.writeFileSync(process.env.RUNNER_TEMP+"/business-receipt.json",JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));console.log("::notice::SQL suites="+r.numPassedTestSuites+", tests="+r.numPassedTests+", failed="+r.numFailedTests+", pending="+r.numPendingTests);if(!r.success||r.numTotalTestSuites!==21||r.numPassedTestSuites!==21||r.numPendingTests!==0)process.exitCode=1;'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -9,6 +9,7 @@ import {
 describe('NotificationsService ownership', () => {
     function harness() {
         const prisma = {
+            $queryRaw: jest.fn().mockResolvedValue([{ total: 0, critical: 0, warning: 0, info: 0 }]),
             notifications: {
                 findFirst:
                     jest.fn(),
@@ -119,18 +120,20 @@ describe('NotificationsService ownership', () => {
         );
     });
 
-    it('counts unread notifications only for the current user', async () => {
+    it('counts unread notifications only for the current user with one parameterized query', async () => {
         const h = harness();
-        await h.service.getUnreadSummary('user-a');
+        const summary = { total: 6, critical: 1, warning: 2, info: 3 };
+        h.prisma.$queryRaw.mockResolvedValueOnce([summary]);
 
-        for (
-            const call
-            of h.prisma.notifications.count
-                .mock.calls
-        ) {
-            expect(call[0].where.user_id)
-                .toBe('user-a');
-        }
+        await expect(h.service.getUnreadSummary('user-a')).resolves.toEqual(summary);
+        expect(h.prisma.$queryRaw).toHaveBeenCalledTimes(1);
+        expect(h.prisma.notifications.count).not.toHaveBeenCalled();
+        const [sql, userId] = h.prisma.$queryRaw.mock.calls[0];
+        expect(userId).toBe('user-a');
+        expect(sql.join('?')).toMatch(/user_id = CAST\(\? AS uniqueidentifier\)/);
+        expect(sql.join('?')).toContain("channel = N'IN_APP'");
+        expect(sql.join('?')).toContain("status = N'unread'");
+        expect(sql.join('?')).toContain("severity IN (N'INFO', N'NORMAL')");
     });
 
     it('filters personal notification deliveries by owner and channel', async () => {

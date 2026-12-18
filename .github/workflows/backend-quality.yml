@@ -52,10 +52,8 @@ jobs:
       - name: Prisma schema validation
         run: npm run prisma:validate
 
-      - name: Generate and verify Prisma client
-        run: npm run prisma:generate
-
-      - name: Build
+      # npm build runs prebuild, which generates and verifies Prisma client.
+      - name: Build (includes Prisma generate and verification)
         run: npm run build
 
       - name: Unit and service tests

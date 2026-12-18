@@ -1,7 +1,11 @@
 name: CMP Dependency Audit
 on:
   push:
-    branches: [feature/ux-fix-batch01]
+    branches: [feature/ux-fix-batch01, feature/ctic-recommendation-ux]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/dependency-audit.yml'
   workflow_dispatch:
 permissions:
   contents: read
