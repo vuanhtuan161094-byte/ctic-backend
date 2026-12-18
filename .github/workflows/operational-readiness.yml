@@ -61,7 +61,7 @@ jobs:
         if: matrix.independent_run == 1
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: 103c419dd02eda7b5995523c7899b357dc9d5769
+          ref: c8c3e728ef9d5280c4e44f275f878e00c1cc57e9
           path: paired-frontend
           persist-credentials: false
       - name: Build paired browser client
@@ -175,13 +175,13 @@ jobs:
             notification-sla.e2e-spec.ts \
             system-administration-governance.e2e-spec.ts \
             work-items.e2e-spec.ts > "$RUNNER_TEMP/business-tests.log" 2>&1
-      - name: Retrieve synthetic R1 reference for comparison
+      - name: Retrieve previous exact-SHA synthetic comparison
         if: matrix.independent_run == 1
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: synthetic-admin-portal
-          run-id: 48931678326
+          run-id: 50213759891
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/reference
       - name: Compose redacted SQL browser contact sheet
@@ -198,7 +198,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          node -e 'const fs=require("fs");const p=process.env.RUNNER_TEMP+"/business-results.json";if(!fs.existsSync(p))throw Error("Missing executed test report");const r=JSON.parse(fs.readFileSync(p));const evidence={backend_sha:process.env.GITHUB_SHA,independent_run:${{ matrix.independent_run }},database:"CTIC_Certification_P09_test",test_suites:r.numTotalTestSuites,passed_suites:r.numPassedTestSuites,tests:r.numTotalTests,passed:r.numPassedTests,failed:r.numFailedTests,pending:r.numPendingTests,frontend_sha:${{ matrix.independent_run }}===1?"103c419dd02eda7b5995523c7899b357dc9d5769":null,scope:"CI_SERVICE_API_SQL_NOT_MANUAL_UAT",success:r.success};fs.writeFileSync(process.env.RUNNER_TEMP+"/business-receipt.json",JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));console.log("::notice::SQL suites="+r.numPassedTestSuites+", tests="+r.numPassedTests+", failed="+r.numFailedTests+", pending="+r.numPendingTests);if(!r.success||r.numTotalTestSuites!==21||r.numPassedTestSuites!==21||r.numPendingTests!==0)process.exitCode=1;'
+          node -e 'const fs=require("fs");const p=process.env.RUNNER_TEMP+"/business-results.json";if(!fs.existsSync(p))throw Error("Missing executed test report");const r=JSON.parse(fs.readFileSync(p));const evidence={backend_sha:process.env.GITHUB_SHA,independent_run:${{ matrix.independent_run }},database:"CTIC_Certification_P09_test",test_suites:r.numTotalTestSuites,passed_suites:r.numPassedTestSuites,tests:r.numTotalTests,passed:r.numPassedTests,failed:r.numFailedTests,pending:r.numPendingTests,frontend_sha:${{ matrix.independent_run }}===1?"c8c3e728ef9d5280c4e44f275f878e00c1cc57e9":null,scope:"CI_SERVICE_API_SQL_NOT_MANUAL_UAT",success:r.success};fs.writeFileSync(process.env.RUNNER_TEMP+"/business-receipt.json",JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));console.log("::notice::SQL suites="+r.numPassedTestSuites+", tests="+r.numPassedTests+", failed="+r.numFailedTests+", pending="+r.numPendingTests);if(!r.success||r.numTotalTestSuites!==21||r.numPassedTestSuites!==21||r.numPendingTests!==0)process.exitCode=1;'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

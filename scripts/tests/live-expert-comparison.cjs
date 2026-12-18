@@ -78,6 +78,11 @@ async function main() {
       const row = dialog.locator(touch ? '.cmp-responsive-card' : 'tr[data-row-key]').filter({ hasText: 'Phase 4C Lead Auditor' });
       await row.getByText(/ISO 9001:2015 · Trưởng đoàn/).waitFor();
       await row.getByText(expert.eligible ? 'Có thể phân công' : 'Không thể phân công', { exact: true }).waitFor();
+      if (!data.required_scopes.length || (data.scope_status && data.scope_status !== 'APPROVED')) {
+        await dialog.locator('.comparison-scope-gate').waitFor();
+        await row.getByText('Phạm vi chưa được duyệt', { exact: true }).waitFor();
+        assert.equal(await dialog.getByRole('button', { name: 'Mở phân công', exact: true }).isEnabled(), true);
+      }
       stage = 'close plan dropdown ' + width;
       await dialog.locator('.ant-select-dropdown:visible').first().waitFor({ state: 'hidden' });
       assert.equal(await field.getAttribute('aria-expanded'), 'false');
