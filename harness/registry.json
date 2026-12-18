@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "branch": "feature/ctic-recommendation-ux",
   "limits": {
     "maxActive": 8,
@@ -194,7 +194,12 @@
       "requires": [],
       "priority": 100,
       "scope": "core",
-      "path": ".agents/skills/context-recovery/SKILL.md"
+      "path": ".agents/skills/context-recovery/SKILL.md",
+      "sources": [
+        "spec",
+        "discovery",
+        "walkinglabs"
+      ]
     },
     {
       "id": "verification",
@@ -230,11 +235,14 @@
       ],
       "priority": 80,
       "scope": "engineering",
-      "path": ".agents/skills/systematic-debugging/SKILL.md"
+      "path": ".agents/skills/systematic-debugging/SKILL.md",
+      "sources": [
+        "superpowers"
+      ]
     },
     {
       "id": "enterprise-ui",
-      "description": "Enterprise UX and anti-slop review",
+      "description": "Assurance composition, typography and anti-slop",
       "keywords": [
         "ui",
         "ux",
@@ -244,14 +252,26 @@
         "table",
         "form",
         "typography",
-        "accessibility"
+        "accessibility",
+        "taste",
+        "unslop",
+        "frontend design",
+        "assurance",
+        "beauty first",
+        "anti slop"
       ],
       "requires": [
         "verification"
       ],
       "priority": 75,
       "scope": "engineering",
-      "path": ".agents/skills/enterprise-ui/SKILL.md"
+      "path": ".agents/skills/enterprise-ui/SKILL.md",
+      "sources": [
+        "taste",
+        "unslop-ui",
+        "unslop-copy",
+        "anthropic"
+      ]
     },
     {
       "id": "database-migration",
@@ -405,6 +425,60 @@
       "priority": 65,
       "scope": "domain",
       "path": ".agents/skills/document-traceability/SKILL.md"
+    },
+    {
+      "id": "interaction-design",
+      "description": "Desktop-first accessible contextual interaction",
+      "keywords": [
+        "interaction design",
+        "tooltip",
+        "tooltips",
+        "command palette",
+        "keyboard",
+        "micro interaction",
+        "progressive disclosure",
+        "iconography",
+        "responsive",
+        "contextual navigation",
+        "tuong tac",
+        "desktop first"
+      ],
+      "requires": [
+        "enterprise-ui"
+      ],
+      "priority": 74,
+      "scope": "engineering",
+      "path": ".agents/skills/interaction-design/SKILL.md",
+      "sources": [
+        "vercel-agent",
+        "taste"
+      ]
+    },
+    {
+      "id": "visual-acceptance",
+      "description": "Exact-SHA desktop visual evidence and owner gate",
+      "keywords": [
+        "visual acceptance",
+        "visual lock",
+        "design lock",
+        "golden screen",
+        "runtime screenshot",
+        "desktop screenshot",
+        "anh runtime",
+        "nghiem thu my thuat",
+        "visual review"
+      ],
+      "requires": [
+        "enterprise-ui"
+      ],
+      "priority": 76,
+      "scope": "engineering",
+      "path": ".agents/skills/visual-acceptance/SKILL.md",
+      "sources": [
+        "taste",
+        "unslop-ui",
+        "vercel-agent"
+      ]
     }
   ],
   "conflicts": [

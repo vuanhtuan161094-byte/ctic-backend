@@ -1,10 +1,10 @@
 'use strict';
 const normalize = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').replace(/[^a-z0-9]+/g,' ').trim();
 function validate(reg) {
- const ids=new Set();
+ const ids=new Set();const sourceIds=new Set();for(const s of reg.sources){if(sourceIds.has(s.id)||!/^[a-f0-9]{40}$/.test(s.sha)||s.admission!=='NO_EXECUTION')throw Error('Invalid source: '+s.id);sourceIds.add(s.id);}
  for(const s of reg.skills){if(!/^[a-z0-9-]+$/.test(s.id)||ids.has(s.id)||s.path!=='.agents/skills/'+s.id+'/SKILL.md'||!s.keywords.length)throw Error('Invalid skill: '+s.id);ids.add(s.id);}
  const visit=(id,chain=[])=>{if(chain.includes(id))throw Error('Dependency cycle: '+id);const s=reg.skills.find(x=>x.id===id);if(!s)throw Error('Missing dependency: '+id);for(const d of s.requires)visit(d,[...chain,id]);};
- for(const s of reg.skills)visit(s.id);
+ for(const s of reg.skills){visit(s.id);for(const id of s.sources??[])if(!sourceIds.has(id))throw Error('Unknown source: '+id);}
 }
 function route(reg,task,intent='review'){
  validate(reg);if(!['review','implementation','knowledge'].includes(intent))throw Error('Invalid intent');

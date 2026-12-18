@@ -1,11 +1,11 @@
 # CURRENT CHECKPOINT — 2026-12-18
+Both existing feature/ctic-recommendation-ux; backend #2/frontend #1. Verify live refs.
+- Hybrid D Caseflow/Ledger/Executive; Assurance light navigation/Navy/Teal candidate. Desktop-only owner images 1440/1366; internal mobile/tablet. Owner visual lock OPEN, rollout HOLD.
+- bc3b4a79 Browser 50302230295 PASS 190+1 flaky/9 skip; artifact 17229183369. Quality failed shared CSS comment. cf045d43 fixed guard/contrast/roles; TS failed 50307949950, Browser 50307949778 cancelled by new push.
+- Frontend 52576281eaeda2b724e18f512f40dda49b6155e5: displayLabel metadata fix, desktop rule; Quality 50310338730 PASS; Browser 50310338668 inspect current status/artifact. No rule change. Need exact desktop/tooltip and owner approval.
+- V3 14 skills, source IDs, actual activation receipt, 12k budget; existing backend Quality CLI + paired recovery. Local DNS unavailable; don't claim CLI until verified.
+- Targeted P08 Expert Comparison/P09 site discrepancy accepted. Prior 6b085110/04ec387d SQL 169/169 CI 50221046145; no new SQL/UAT. D01–D08 unchanged; production HOLD, controlled authority/manual UAT/Windows install OPEN.
 
-Canonical backend; frontend points here. Both feature/ctic-recommendation-ux, PR backend #2/frontend #1. Resolve live refs.
-- Owner chose D HYBRID PREMIUM ENTERPRISE: B Caseflow core identity/workflows; A Precision Ledger data management; C Institutional Executive reporting. Design direction locked, actual visual acceptance OPEN. Existing enterprise-ui skill defines one Design System; no second theme, no global rollout.
-- P.08 Expert Comparison/P.09 site discrepancy presentation accepted for targeted scope. Prior exact pair 6b085110/04ec387d: Quality 981/981 and 513/513, Operational 50221046145 SQL 169/169, Browser 50220973500 190 passed/1 flaky/9 skipped; recovery verified. No business change. e05a4b92 Quality 50223994238 PASS; previous Browser 50223994375 superseded/incomplete at new push.
-- Current frontend ae1e135bb0635407f2e0a3e2c734bbc37f0aa2b1: real MyTasks Caseflow golden candidate: route-scoped Navy/Teal tokens in existing design-system; desktop queue + authorized selected context + original action; tablet table/mobile list; server pagination/filter/error recovery intact; selection derives only current authorized projection. New labels vi/en/zh-CN. Existing dense browser spec adapted to verify selection and visible action. No API/RBAC/DB/route changes. Frontend Quality 50225936077 and Browser 50225936120; retrieve actual screenshots before acceptance. No extra workflow or SQL rerun for cosmetic changes.
-- Existing Harness activation test now exercises actual implementation routing for UI design Caseflow P.08/P.09. No new skills/framework/dependencies. Owner review of golden runtime before rollout; then use common patterns for Ledger/Executive.
-- D01–D08: no new branch/main merge/force push/Codex/production/old SQL/fake approval/new module/installer repin. Production HOLD; controlled source authority, manual UAT, Windows install OPEN.
 <!-- END CURRENT CHECKPOINT -->
 
 ---
