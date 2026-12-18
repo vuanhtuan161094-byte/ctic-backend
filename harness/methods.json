@@ -81,6 +81,19 @@
         "owner skill selection policy"
       ],
       "limit": "Explicit separate admission required before any adoption."
+    },
+    {
+      "id": "functional-pass-as-visual-acceptance",
+      "state": "REJECTED",
+      "skills": [
+        "enterprise-ui",
+        "verification"
+      ],
+      "rule": "Never equate functional CI or small layout patches with premium visual acceptance. Use an owner-reviewed golden runtime screen before roll-out.",
+      "evidence": [
+        "Owner feedback 2026-12-18: generic UI remains slop; Work queue 1366x768 artifact 17194436261"
+      ],
+      "limit": "Functional tests still required; do not reject useful cards in every context."
     }
   ]
 }
