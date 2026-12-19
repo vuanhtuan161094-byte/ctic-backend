@@ -1,5 +1,6 @@
 import {
     Body,
+    Headers,
     Controller,
     Get,
     Param,
@@ -234,6 +235,7 @@ export class CustomerPortalController {
         @Param('id', ParseUUIDPipe) id: string,
         @Body() dto:
             CustomerCertificationApplicationDto,
+        @Headers('if-match') version: string | undefined,
         @Req() request:
             SecurityRequest,
     ) {
@@ -242,6 +244,7 @@ export class CustomerPortalController {
                 id,
                 dto,
                 getResourceActor(request),
+                version,
             );
     }
 
@@ -252,6 +255,7 @@ export class CustomerPortalController {
     @ApiParam({ name: 'id', format: 'uuid' })
     submitApplication(
         @Param('id', ParseUUIDPipe) id: string,
+        @Headers('if-match') version: string | undefined,
         @Req() request:
             SecurityRequest,
     ) {
@@ -259,6 +263,7 @@ export class CustomerPortalController {
             .submitApplication(
                 id,
                 getResourceActor(request),
+                version,
             );
     }
 

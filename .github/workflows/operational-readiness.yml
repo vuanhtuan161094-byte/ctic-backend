@@ -1,8 +1,17 @@
 name: CMP Operational Readiness
 on:
   push:
-    branches: [feature/ux-fix-batch01]
+    branches: [feature/ux-fix-batch01, feature/ctic-recommendation-ux]
     paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/tests/live-expert-comparison.cjs'
+      - 'scripts/tests/r2-contact-sheet.cjs'
+      - 'scripts/tests/live-portal-intake.cjs'
+      - 'scripts/tests/isolated-workload.sql'
+      - 'src/experts/**'
+      - 'src/notifications/**'
+      - 'test/*.e2e-spec.ts'
       - 'scripts/install/cmp-prepare-industry*'
       - 'scripts/install/industry-reference-candidate.cjs'
       - 'docs/uat/CMP_OPERATIONAL_READINESS.md'
@@ -25,6 +34,9 @@ jobs:
       - run: node --test scripts/install/cmp-prepare-industry.test.cjs
 
   p08-p09-sql:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -33,7 +45,7 @@ jobs:
         independent_run: [1, 2]
     env:
       NODE_ENV: test
-      CMP_DATABASE_CONNECTION_ROLE: migration
+      CMP_DATABASE_CONNECTION_ROLE: runtime
       P09_DISABLE_NOTIFICATION_SCHEDULER: '1'
     steps:
       - uses: actions/checkout@v4
@@ -42,7 +54,27 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
       - run: npm ci
+      - uses: actions/checkout@v4
+        if: matrix.independent_run == 1
+        with:
+          repository: vuanhtuan161094-byte/ctic-frontend
+          ref: 04ec387d2139e5534b02289df8919fdefe7bb04b
+          path: paired-frontend
+          persist-credentials: false
+      - name: Build paired browser client
+        if: matrix.independent_run == 1
+        working-directory: paired-frontend
+        run: |
+          npm ci
+          npm --prefix e2e ci
+          e2e/node_modules/.bin/playwright install --with-deps chromium
+          VITE_API_BASE_URL=http://127.0.0.1:3000 npm run build
+          npm run start -- --host 127.0.0.1 --strictPort > "$RUNNER_TEMP/preview.log" 2>&1 &
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:5173/ >/dev/null
+          echo "CMP_BROWSER_FRONTEND=$PWD" >> "$GITHUB_ENV"
       - name: Create disposable SQL and fresh schema
         shell: bash
         run: |
@@ -51,11 +83,17 @@ jobs:
           jwt="$(openssl rand -hex 48)"
           echo "::add-mask::$password"
           echo "::add-mask::$jwt"
-          url="sqlserver://127.0.0.1:1433;database=CTIC_Certification_P09_test;user=sa;password=$password;encrypt=true;trustServerCertificate=true"
-          echo "::add-mask::$url"
-          echo "TEST_DATABASE_URL=$url" >> "$GITHUB_ENV"
-          echo "DATABASE_URL=$url" >> "$GITHUB_ENV"
-          echo "MIGRATION_DATABASE_URL=$url" >> "$GITHUB_ENV"
+          runtime_password="$(openssl rand -hex 24)Aa1!"
+          migration_password="$(openssl rand -hex 24)Aa1!"
+          echo "::add-mask::$runtime_password"
+          echo "::add-mask::$migration_password"
+          base="sqlserver://127.0.0.1:1433;database=CTIC_Certification_P09_test;encrypt=true;trustServerCertificate=true"
+          runtime="$base;user=cmp_runtime;password=$runtime_password"
+          migration="$base;user=cmp_migration;password=$migration_password"
+          echo "::add-mask::$runtime"
+          echo "::add-mask::$migration"
+          echo "TEST_DATABASE_URL=$runtime" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=$runtime" >> "$GITHUB_ENV"
           echo "JWT_SECRET=$jwt" >> "$GITHUB_ENV"
           echo "STORAGE_ROOT=$RUNNER_TEMP/CTIC_Certification_P09_test" >> "$GITHUB_ENV"
           mkdir -m 700 "$RUNNER_TEMP/CTIC_Certification_P09_test"
@@ -69,13 +107,50 @@ jobs:
           docker exec cmp-business-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q "IF DB_ID(N'CTIC_Certification_P09_test') IS NOT NULL THROW 51000, 'Unexpected existing database', 1; CREATE DATABASE [CTIC_Certification_P09_test];"
           docker exec cmp-business-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q "ALTER DATABASE [CTIC_Certification_P09_test] SET AUTO_CLOSE OFF;"
           docker exec cmp-business-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -d CTIC_Certification_P09_test -Q "SELECT DB_NAME() AS database_name;"
-          export DATABASE_URL="$url" MIGRATION_DATABASE_URL="$url"
+          docker exec -i cmp-business-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -d CTIC_Certification_P09_test <<SQL
+          IF DB_NAME() <> N'CTIC_Certification_P09_test' THROW 51001, 'Wrong database', 1;
+          CREATE LOGIN cmp_runtime WITH PASSWORD='$runtime_password';
+          CREATE LOGIN cmp_migration WITH PASSWORD='$migration_password';
+          CREATE USER cmp_runtime FOR LOGIN cmp_runtime;
+          CREATE USER cmp_migration FOR LOGIN cmp_migration;
+          ALTER ROLE db_owner ADD MEMBER cmp_migration;
+          ALTER ROLE db_datareader ADD MEMBER cmp_runtime;
+          ALTER ROLE db_datawriter ADD MEMBER cmp_runtime;
+          GRANT VIEW DEFINITION TO cmp_runtime;
+          SQL
+          export DATABASE_URL="$migration" MIGRATION_DATABASE_URL="$migration" CMP_DATABASE_CONNECTION_ROLE=migration
           node node_modules/prisma/build/index.js migrate deploy
           node node_modules/prisma/build/index.js generate
+          if [[ "${{ matrix.independent_run }}" == 2 ]]; then
+            export SQLCMDPASSWORD="$runtime_password"
+            if ! docker exec -i -e SQLCMDPASSWORD cmp-business-sql /opt/mssql-tools18/bin/sqlcmd \
+              -S localhost -U cmp_runtime -d CTIC_Certification_P09_test -C -b -I \
+              < scripts/tests/isolated-workload.sql > "$RUNNER_TEMP/workload.log" 2>&1; then
+              code=$(grep -Eo 'Msg [0-9]+|Line [0-9]+' "$RUNNER_TEMP/workload.log" | head -2 | tr '\n' ' ' || true)
+              echo "::error::Isolated workload failed ${code:-before SQL execution}"
+              exit 1
+            fi
+            grep '^::notice::' "$RUNNER_TEMP/workload.log"
+            grep -q '^::notice::Rollback verified' "$RUNNER_TEMP/workload.log"
+          fi
       - name: Execute selected existing SQL business suites
         shell: bash
         run: |
           set -euo pipefail
+          report_failure() {
+            if [[ -s "$RUNNER_TEMP/business-results.json" ]]; then
+              node <<'JS'
+          const report = require(process.env.RUNNER_TEMP + '/business-results.json');
+          for (const suite of report.testResults.filter(s => s.status === 'failed')) {
+            const detail = suite.message.match(/Browser check failed at [^\n]+/)?.[0]?.slice(0, 180) || 'Fixture or service assertion failed';
+            const lines = [...suite.message.matchAll(/([a-z0-9-]+(?:\.e2e-spec)?\.ts):(\d+):\d+/gi)].slice(0,5).map(m => m[1]+':'+m[2]);
+            const codes = suite.message.match(/P20\d{2}|TS\d{4}|expected \d{3} [a-zA-Z ]+, got \d{3}/g) || [];
+            console.log('::error::' + require('path').basename(suite.name) + ' ' + detail + ' ' + lines.join(' ') + ' ' + codes.slice(0,3).join(' '));
+          }
+          JS
+            fi
+          }
+          trap report_failure ERR
           # These are disposable CI test records, not the clean installation seed.
           # Two matrix jobs use separate fresh database containers.
           node node_modules/jest/bin/jest.js --config test/jest-e2e.json --runInBand --json --outputFile="$RUNNER_TEMP/business-results.json" \
@@ -88,12 +163,42 @@ jobs:
             import-integrity.e2e-spec.ts \
             document-control-lifecycle.e2e-spec.ts \
             application-review-cb-capability.e2e-spec.ts \
-            surveillance-information-snapshot.e2e-spec.ts
+            surveillance-information-snapshot.e2e-spec.ts \
+            audit-team-intelligence.e2e-spec.ts \
+            commercial-management-reporting.e2e-spec.ts \
+            customer-cap-access.e2e-spec.ts \
+            customer-document-requests.e2e-spec.ts \
+            customer-organization-change.e2e-spec.ts \
+            customer-portal-foundation.e2e-spec.ts \
+            customer-user-access-request.e2e-spec.ts \
+            governance-cases.e2e-spec.ts \
+            notification-sla.e2e-spec.ts \
+            system-administration-governance.e2e-spec.ts \
+            work-items.e2e-spec.ts > "$RUNNER_TEMP/business-tests.log" 2>&1
+      - name: Retrieve previous exact-SHA synthetic comparison
+        if: matrix.independent_run == 1
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: synthetic-admin-portal
+          run-id: 50215051639
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/reference
+      - name: Compose redacted SQL browser contact sheet
+        if: matrix.independent_run == 1
+        run: node scripts/tests/r2-contact-sheet.cjs
+      - uses: actions/upload-artifact@v4
+        if: matrix.independent_run == 1
+        with:
+          name: synthetic-admin-portal
+          path: ${{ runner.temp }}/comparison/*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Record non-sensitive exact run evidence
         if: always()
         shell: bash
         run: |
-          node -e 'const fs=require("fs");const p=process.env.RUNNER_TEMP+"/business-results.json";if(!fs.existsSync(p))throw Error("Missing executed test report");const r=JSON.parse(fs.readFileSync(p));const evidence={backend_sha:process.env.GITHUB_SHA,independent_run:${{ matrix.independent_run }},database:"CTIC_Certification_P09_test",test_suites:r.numTotalTestSuites,passed_suites:r.numPassedTestSuites,tests:r.numTotalTests,passed:r.numPassedTests,failed:r.numFailedTests,pending:r.numPendingTests,scope:"CI_SERVICE_API_SQL_NOT_MANUAL_UAT",success:r.success};fs.writeFileSync(process.env.RUNNER_TEMP+"/business-receipt.json",JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));if(!r.success||r.numPassedTestSuites!==10||r.numPendingTests!==0)process.exitCode=1;'
+          node -e 'const fs=require("fs");const p=process.env.RUNNER_TEMP+"/business-results.json";if(!fs.existsSync(p))throw Error("Missing executed test report");const r=JSON.parse(fs.readFileSync(p));const evidence={backend_sha:process.env.GITHUB_SHA,independent_run:${{ matrix.independent_run }},database:"CTIC_Certification_P09_test",test_suites:r.numTotalTestSuites,passed_suites:r.numPassedTestSuites,tests:r.numTotalTests,passed:r.numPassedTests,failed:r.numFailedTests,pending:r.numPendingTests,frontend_sha:${{ matrix.independent_run }}===1?"04ec387d2139e5534b02289df8919fdefe7bb04b":null,scope:"CI_SERVICE_API_SQL_NOT_MANUAL_UAT",success:r.success};fs.writeFileSync(process.env.RUNNER_TEMP+"/business-receipt.json",JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));console.log("::notice::SQL suites="+r.numPassedTestSuites+", tests="+r.numPassedTests+", failed="+r.numFailedTests+", pending="+r.numPendingTests);if(!r.success||r.numTotalTestSuites!==21||r.numPassedTestSuites!==21||r.numPendingTests!==0)process.exitCode=1;'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

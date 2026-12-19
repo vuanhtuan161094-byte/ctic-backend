@@ -95,6 +95,11 @@ describeRealDatabase(
             randomUUID()
                 .replaceAll('-', '')
                 .slice(0, 12);
+        // The personal calendar projects assignments only from -30 to +180 days.
+        const auditStart = new Date();
+        auditStart.setUTCHours(0, 0, 0, 0);
+        auditStart.setUTCDate(auditStart.getUTCDate() + 7);
+        const auditEnd = new Date(auditStart.getTime() + 86400000);
         const ids = {
             userA:
                 randomUUID(),
@@ -463,9 +468,9 @@ describeRealDatabase(
                     event_type:
                         'initial',
                     planned_start_date:
-                        new Date('2026-10-01'),
+                        auditStart,
                     planned_end_date:
-                        new Date('2026-10-02'),
+                        auditEnd,
                     status:
                         'planned',
                 },
@@ -485,7 +490,7 @@ describeRealDatabase(
                     status:
                         'draft',
                     planned_start_date:
-                        new Date('2026-10-01'),
+                        auditStart,
                 },
             });
         });
@@ -704,9 +709,9 @@ describeRealDatabase(
                     team_role:
                         'AUDITOR',
                     planned_start_date:
-                        new Date('2026-10-01'),
+                        auditStart,
                     planned_end_date:
-                        new Date('2026-10-02'),
+                        auditEnd,
                     assignment_status:
                         'assigned',
                 },
@@ -733,7 +738,7 @@ describeRealDatabase(
                 assignedUserId:
                     ids.userA,
                 dueAt:
-                    new Date('2026-10-01'),
+                    auditStart,
                 destinationPath:
                     `/projects/${ids.projectA}?workspace=audit-execution&audit_event_id=${ids.eventA}&audit_plan_id=${ids.planA}`,
                 context: {

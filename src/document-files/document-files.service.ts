@@ -768,6 +768,20 @@ export class DocumentFilesService {
             const documentFile =
                 await this.prisma.$transaction(
                     async (tx) => {
+                        if (normalizedEntityType === 'corrective_action') {
+                            if (entityType !== 'corrective_action' || documentType !== 'corrective_action_evidence' || dto.file_kind !== 'attachment') {
+                                throw new BadRequestException('Bằng chứng CAP phải là tệp đính kèm đúng loại.');
+                            }
+                            const pending = await tx.corrective_actions.findFirst({
+                                where: { id: dto.entity_id, status: 'submitted', audit_findings: { status: 'response_submitted' } },
+                                select: { audit_findings: { select: {
+                                    corrective_actions: { orderBy: { version_no: 'desc' }, take: 1, select: { id: true } },
+                                } } },
+                            });
+                            if (pending?.audit_findings.corrective_actions[0]?.id.toLowerCase() !== dto.entity_id.toLowerCase()) {
+                                throw new ConflictException('Chỉ được tải bằng chứng cho phiên bản CAP hiện hành đang chờ xem xét');
+                            }
+                        }
                         if (ownUserId) await this.assertOwnCompetencyEvidence(dto.entity_id, ownUserId, true, tx);
                         const latestVersion =
                             await tx.documentFile.aggregate(

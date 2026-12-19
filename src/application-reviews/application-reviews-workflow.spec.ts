@@ -1,3 +1,4 @@
+import { applicationReadScope } from '../security/application-read-scope';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 import { ApplicationReviewsService } from './application-reviews.service';
@@ -38,8 +39,11 @@ const completePayload = {
 };
 
 function createHarness() {
+    const findUnique = jest.fn();
     const tx = {
+        users: { findFirst: jest.fn().mockResolvedValue(reviewer) },
         application_reviews: {
+            findUnique, updateMany: jest.fn().mockResolvedValue({ count: 1 }),
             upsert: jest.fn().mockResolvedValue({ id: 'review-1' }),
             update: jest.fn().mockResolvedValue({ id: 'review-1' }),
         },
@@ -52,7 +56,7 @@ function createHarness() {
         notifications: { upsert: jest.fn().mockResolvedValue({}) },
     };
     const prisma = {
-        application_reviews: { findUnique: jest.fn(), findMany: jest.fn() },
+        application_reviews: { findUnique, findMany: jest.fn() },
         certification_applications: { findUnique: jest.fn() },
         users: { findFirst: jest.fn().mockResolvedValue(reviewer) },
         experts: { findMany: jest.fn() },
@@ -111,7 +115,7 @@ describe('ApplicationReviewsService one-reviewer workflow', () => {
         }];
         prisma.application_reviews.findMany.mockResolvedValue(historical);
         const validate = (service as any).validateIndustryScopes as jest.Mock;
-        await expect(service.findAll()).resolves.toBe(historical);
+        await expect(service.findAll(applicationReadScope('staff', null))).resolves.toBe(historical);
         expect(validate).not.toHaveBeenCalled();
     });
 

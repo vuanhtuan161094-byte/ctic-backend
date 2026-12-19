@@ -1,3 +1,4 @@
+import { applicationReadScope } from '../security/application-read-scope';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -103,7 +104,7 @@ export class GlobalSearchService {
                             { application_code: { contains: q } }, { standard_name: { contains: q } },
                             { customers: { is: { company_name: { contains: q } } } },
                         ] },
-                        ...(ids === null ? [] : [{ certification_projects: { some: { id: { in: ids } } } }]),
+                        applicationReadScope(actor.userId, ids).application,
                     ],
                 };
                 const [total, rows] = await Promise.all([

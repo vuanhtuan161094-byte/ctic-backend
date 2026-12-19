@@ -2,6 +2,7 @@ import {
     IsIn,
     IsOptional,
     IsString,
+    IsUUID,
 } from 'class-validator';
 import {
     ApiProperty,
@@ -22,6 +23,11 @@ export class ReviewCorrectiveActionDto {
         'revision_required',
     ])
     review_result!: string;
+
+    @ApiPropertyOptional({ format: 'uuid', description: 'Tệp hiện hành khi mở xem xét. Bỏ trống nếu chưa có bằng chứng.' })
+    @IsOptional()
+    @IsUUID()
+    expected_evidence_id?: string;
 
     @ApiPropertyOptional({
         example: 'Nguyên nhân và hành động khắc phục phù hợp.',

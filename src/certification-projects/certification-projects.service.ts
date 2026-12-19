@@ -1,5 +1,6 @@
 import {
     BadRequestException,
+    ConflictException,
     Injectable,
     NotFoundException,
 } from '@nestjs/common';
@@ -64,7 +65,7 @@ const dossierNextActionDefinitions: Array<{
 ];
 
 export function deriveDossierNextAction(
-    items: ReadonlyArray<{ document_key: string; status: DossierItemStatus }>,
+    items: ReadonlyArray<{ document_key: string; status: DossierItemStatus; entity_id?: string | null; action_event_id?: string | null }>,
     eventId: string | null,
     planId: string | null,
     preferred?: Partial<DossierNextAction> | null,
@@ -105,11 +106,15 @@ export function deriveDossierNextAction(
             && candidate.status !== 'not_applicable',
         );
         if (!item) continue;
+        const stage = item.document_key.startsWith('stage1_') ? 'stage1_audit_plan'
+            : item.document_key.startsWith('stage2_') || ['TECHNICAL_REVIEW', 'MAKE_DECISION', 'ISSUE_CERTIFICATE',
+                'NOTIFY_RESULT', 'COMPLETE_NC_CAP'].includes(definition.code) ? 'stage2_audit_plan' : null;
+        const stagePlan = stage ? items.find(row => row.document_key === stage) : undefined;
         return {
             code: definition.code,
             label: definition.label,
-            event_id: eventId,
-            plan_id: planId,
+            event_id: stagePlan ? stagePlan.action_event_id ?? null : eventId,
+            plan_id: stagePlan ? stagePlan.entity_id ?? null : planId,
             item_key: item.document_key,
             responsible_roles: definition.responsibleRoles,
             responsible_label: definition.responsibleLabel,
@@ -330,6 +335,8 @@ export class CertificationProjectsService {
                 where: {
                     application_id:
                         applicationId,
+                    workflow_status: 'APPROVED',
+                    approved_at: { not: null },
                     industry_scopes_json: {
                         not: null,
                     },
@@ -2213,6 +2220,7 @@ export class CertificationProjectsService {
 
         return this.prisma.$transaction(
             async (tx) => {
+                const standardName = await this.claimAcceptedApplication(tx, application, dto.standard_name);
                 const existingApplicationProject =
                     await tx.certification_projects.findFirst({
                         where: {
@@ -2517,7 +2525,7 @@ export class CertificationProjectsService {
                     );
                 }
 
-                const standardName = dto.standard_name?.trim() || application.standard_name;
+                await this.checkContractSource(tx, contractId, application.id);
                 const schemeConfigSnapshot = await this.schemeConfigurationSnapshot(tx, standardName);
                 const project =
                     await tx.certification_projects.create({
@@ -2561,15 +2569,6 @@ export class CertificationProjectsService {
                     dto.application_id,
                 );
 
-                await tx.certification_applications.update({
-                    where: {
-                        id: dto.application_id,
-                    },
-                    data: {
-                        status: 'project_created',
-                    },
-                });
-
                 return project;
             },
             {
@@ -2580,6 +2579,40 @@ export class CertificationProjectsService {
     }
 
     // Tạo dự án chứng nhận
+    private async claimAcceptedApplication(
+        tx: Prisma.TransactionClient,
+        application: { id: string; updated_at: Date; status: string | null; standard_name: string },
+        requestedStandard?: string,
+    ) {
+        const standard = requestedStandard?.trim();
+        if (standard && standard !== application.standard_name.trim()) {
+            throw new BadRequestException('Tiêu chuẩn khác đơn đã duyệt. Hãy cập nhật đơn và xem xét lại trước khi tạo hồ sơ.');
+        }
+        const claim = await tx.certification_applications.updateMany({
+            where: {
+                id: application.id, updated_at: application.updated_at, status: application.status ?? 'accepted',
+                certification_projects: { none: {} },
+            },
+            data: { status: 'project_created' },
+        });
+        if (claim.count !== 1) {
+            throw new ConflictException('Đơn đã thay đổi hoặc đã có hồ sơ. Hãy tải lại danh sách.');
+        }
+        return application.standard_name;
+    }
+
+    private async checkContractSource(tx: Prisma.TransactionClient, contractId: string | undefined, applicationId: string) {
+        if (!contractId) return;
+        const contract = await tx.contracts.findUnique({
+            where: { id: contractId },
+            select: { quotation: { select: { application_id: true, project_id: true } } },
+        });
+        const quote = contract?.quotation;
+        if (quote?.project_id || (quote?.application_id && quote.application_id !== applicationId)) {
+            throw new BadRequestException('Báo giá của hợp đồng thuộc hồ sơ khác. Hãy chọn hợp đồng đúng đơn đăng ký.');
+        }
+    }
+
     async create(
         dto: CreateCertificationProjectDto,
     ) {
@@ -2648,6 +2681,7 @@ export class CertificationProjectsService {
             );
         }
 
+        let contractId = dto.contract_id;
         // Kiểm tra hợp đồng
         if (dto.contract_id) {
             const contract =
@@ -2697,6 +2731,7 @@ export class CertificationProjectsService {
                 );
             }
 
+            contractId ??= agreement.contract_id ?? undefined;
             if (
                 dto.contract_id &&
                 agreement.contract_id &&
@@ -2710,7 +2745,8 @@ export class CertificationProjectsService {
 
         return this.prisma.$transaction(
             async (tx) => {
-                const standardName = dto.standard_name ?? application.standard_name;
+                const standardName = await this.claimAcceptedApplication(tx, application, dto.standard_name);
+                await this.checkContractSource(tx, contractId, application.id);
                 const schemeConfigSnapshot = await this.schemeConfigurationSnapshot(tx, standardName);
                 const project =
                     await tx.certification_projects.create({
@@ -2718,8 +2754,7 @@ export class CertificationProjectsService {
                             application_id:
                                 dto.application_id,
 
-                            contract_id:
-                                dto.contract_id,
+                            contract_id: contractId,
 
                             agreement_id:
                                 dto.agreement_id,
@@ -2760,15 +2795,6 @@ export class CertificationProjectsService {
                     project.id,
                     dto.application_id,
                 );
-
-                await tx.certification_applications.update({
-                    where: {
-                        id: dto.application_id,
-                    },
-                    data: {
-                        status: 'project_created',
-                    },
-                });
 
                 return project;
             },

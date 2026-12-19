@@ -145,6 +145,9 @@ describeRealDatabase(
                         ids.workItem,
                 },
             });
+            await prisma.notification_preferences.deleteMany({
+                where: { user_id: { in: [ids.userA, ids.userB] } },
+            });
             await prisma.users.deleteMany({
                 where: {
                     id: {
@@ -335,6 +338,37 @@ describeRealDatabase(
             ).resolves.toBe(2);
         });
 
+        it('isolates opted-in dry runs by recipient and locale without reporting delivery', async () => {
+            const input = {
+                category: 'WORK_ASSIGNED', channel: 'EMAIL', severity: 'NORMAL',
+                recipientIds: [ids.userA, ids.userB, ids.userA],
+                title: 'SYN-PRIVATE', message: 'SYN-PRIVATE', destinationPath: '/internal',
+                sourceKey: prefix + ':opt-in',
+            } as const;
+            const preview = (locale: 'vi' | 'en' | 'zh-CN') => engine.deliver({
+                ...input, recipientIds: [...input.recipientIds], locale, sourceKey: input.sourceKey + locale,
+            });
+            expect(await preview('vi')).toEqual({ delivered: 0, suppressed: 2, previews: 0 });
+            await prisma.notification_preferences.create({ data: {
+                user_id: ids.userA, category: input.category, channel: input.channel, enabled: true,
+            } });
+            for (const locale of ['vi', 'en', 'zh-CN'] as const) {
+                expect(await preview(locale)).toEqual({ delivered: 0, suppressed: 1, previews: 1 });
+                await preview(locale);
+            }
+            const rows = await prisma.notifications.findMany({
+                where: { source_key: { startsWith: input.sourceKey } },
+            });
+            expect(rows).toHaveLength(3);
+            expect(new Set(rows.map(row => row.title)).size).toBe(3);
+            expect(JSON.stringify(rows)).not.toContain('SYN-PRIVATE');
+            for (const row of rows) {
+                expect(row).toMatchObject({ user_id: ids.userA, delivery_status: 'DRY_RUN',
+                    channel: 'EMAIL', destination_path: null, context_json: null });
+                await expect(notifications.markRead(row.id, ids.userA)).rejects.toBeInstanceOf(NotFoundException);
+            }
+        });
+
         it('prevents cross-user read access and keeps unread counts personal', async () => {
             const delivery =
                 await prisma.notifications.create({
@@ -380,6 +414,33 @@ describeRealDatabase(
                 .toBe(2);
             expect(summaryB.total)
                 .toBe(1);
+
+            // Compare new single-statement projection with the four legacy
+            // Prisma counts on the same isolated, stable fixture.
+            await prisma.notifications.createMany({
+                data: [
+                    { severity: 'CRITICAL', channel: 'IN_APP', status: 'unread' },
+                    { severity: 'WARNING', channel: 'IN_APP', status: 'unread' },
+                    { severity: 'INFO', channel: 'IN_APP', status: 'unread' },
+                    { severity: 'NORMAL', channel: 'IN_APP', status: 'read' },
+                    { severity: 'CRITICAL', channel: 'EMAIL', status: 'unread' },
+                ].map((row, index) => ({
+                    ...row, user_id: ids.userA, source_key: `${prefix}:perf-${index}`,
+                    notification_type: 'work_assigned', category: 'WORK_ASSIGNED',
+                    title: 'Synthetic summary check', message: 'Synthetic CI fixture',
+                    delivery_status: row.channel === 'EMAIL' ? 'DRY_RUN' : 'DELIVERED',
+                })),
+            });
+            for (const userId of [ids.userA, ids.userB, randomUUID()]) {
+                const where = { user_id: userId, channel: 'IN_APP', status: 'unread' };
+                const [total, critical, warning, info] = await Promise.all([
+                    prisma.notifications.count({ where }),
+                    prisma.notifications.count({ where: { ...where, severity: 'CRITICAL' } }),
+                    prisma.notifications.count({ where: { ...where, severity: 'WARNING' } }),
+                    prisma.notifications.count({ where: { ...where, severity: { in: ['INFO', 'NORMAL'] } } }),
+                ]);
+                expect(await notifications.getUnreadSummary(userId)).toEqual({ total, critical, warning, info });
+            }
         });
     },
 );

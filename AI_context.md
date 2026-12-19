@@ -1,3 +1,13 @@
+# CURRENT CHECKPOINT — 2026-12-19
+Both existing feature/ctic-recommendation-ux; backend #2/frontend #1. Verify live refs and newer Issue #1 relay.
+- Golden Work 52576281, internal Shell b9c2b990, P08 directory and Expert Comparison locked. P08 functional fixture 053cc0f2 Browser 50343567420 PASS 191/9 skip; 22 desktop PNG artifact 17249475236. Detail polish ccd56060 Browser 50432801112 PASS; Quality 50432801086 failed five stale localized label expectations. Front f11c20fd0307ba07f7d69f8b41c05bd09a2a743a corrects labels, adds 40 motion specs and 5 interactive isolated DEV-only Showcase candidates; verify CI/artifact, no production rollout or business change. P08 final detail visual OPEN.
+- V3 existing interaction-design extended for enterprise motion, routing aliases only; no parallel Harness. Connector-only read skills/live HEAD, actual receipt pending checkout/CI. 12k context cap.
+- Prior targeted P08/P09 evidence accepted; SQL 169/169 CI 50221046145 only. D01–D08 unchanged; production HOLD, controlled authority/manual UAT/Windows install OPEN; no old SQL restore or installer repin.
+
+<!-- END CURRENT CHECKPOINT -->
+
+---
+
 # CURRENT AUTHORITY — 2026-12-12
 
 Read [MASTER_HANDOVER_CODEX_CLOUD.md](MASTER_HANDOVER_CODEX_CLOUD.md) first. It supersedes conflicting October 2026 environment, DEMO/SQL and branch instructions below. The owner deleted old synthetic SQL. Do not restore it. Current scope is P.08/P.09 only; new task branches/PRs permitted; no main merge or production. Current exact runtime checkpoints and known Browser FAIL are in the master directive. Historical sections below are retained for evidence, not current instructions.

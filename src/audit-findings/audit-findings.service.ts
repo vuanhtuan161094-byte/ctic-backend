@@ -712,12 +712,11 @@ export class AuditFindingsService {
             },
             allowed_actions: {
                 respond: canRespond,
-                review: canReview && open,
+                review: canReview && record.status === 'response_submitted' && latest?.status === 'submitted',
                 close: canReview && open && (!['minor_nc', 'major_nc'].includes(record.finding_type) ||
-                    record.corrective_actions.some((action) => action.status === 'accepted')),
-                upload_evidence: customer
-                    ? open && record.status === 'response_submitted' && latest?.status === 'submitted'
-                    : canUpload && open,
+                    (record.status === 'action_accepted' && latest?.status === 'accepted')),
+                upload_evidence: (customer || canUpload) && record.status === 'response_submitted'
+                    && latest?.status === 'submitted',
             },
         };
     }
@@ -1650,6 +1649,10 @@ export class AuditFindingsService {
             );
         }
 
+        if (action.status !== 'submitted' || action.audit_findings.status !== 'response_submitted') {
+            throw new ConflictException('Phiên bản CAP không còn chờ xem xét');
+        }
+
         const allowedResults = [
             'accepted',
             'revision_required',
@@ -1665,38 +1668,6 @@ export class AuditFindingsService {
             );
         }
 
-        if (
-            dto.review_result ===
-            'accepted'
-        ) {
-            const evidenceCount =
-                await this.prisma.documentFile.count(
-                    {
-                        where: {
-                            entity_type:
-                                'corrective_action',
-
-                            entity_id:
-                                actionId,
-
-                            document_type:
-                                'corrective_action_evidence',
-
-                            is_current:
-                                true,
-                        },
-                    },
-                );
-
-            if (
-                evidenceCount === 0
-            ) {
-                throw new BadRequestException(
-                    'Chưa có bằng chứng thực hiện hành động khắc phục',
-                );
-            }
-        }
-
         const findingStatus =
             dto.review_result ===
                 'accepted'
@@ -1705,6 +1676,39 @@ export class AuditFindingsService {
 
         return this.prisma.$transaction(
             async (transaction) => {
+                // Claim only the pending version. A stale browser must not complete a newer review task.
+                const claim = await transaction.audit_findings.updateMany({
+                    where: {
+                        id: findingId,
+                        status: 'response_submitted',
+                        corrective_actions: {
+                            some: { id: actionId, status: 'submitted' },
+                            none: { version_no: { gt: action.version_no } },
+                        },
+                    },
+                    data: { status: findingStatus },
+                });
+                if (claim.count !== 1) {
+                    throw new ConflictException('Hồ sơ CAP đã thay đổi. Vui lòng tải lại.');
+                }
+
+                // Both upload paths read the finding under SERIALIZABLE. Once claimed,
+                // no replacement can commit between this comparison and the decision.
+                const files = await transaction.documentFile.findMany({
+                    where: {
+                        entity_type: 'corrective_action', entity_id: actionId,
+                        document_type: 'corrective_action_evidence', file_kind: 'attachment', is_current: true,
+                    },
+                    select: { id: true },
+                    take: 2,
+                });
+                if (files.length > 1 || files[0]?.id.toLowerCase() !== dto.expected_evidence_id?.toLowerCase()) {
+                    throw new ConflictException('Bằng chứng đã thay đổi. Hãy mở lại CAP và kiểm tra tệp hiện hành.');
+                }
+                if (dto.review_result === 'accepted' && !files.length) {
+                    throw new BadRequestException('Chưa có bằng chứng thực hiện hành động khắc phục');
+                }
+
                 const reviewedAction =
                     await transaction.corrective_actions.update(
                         {
@@ -1730,20 +1734,6 @@ export class AuditFindingsService {
                             },
                         },
                     );
-
-                await transaction.audit_findings.update(
-                    {
-                        where: {
-                            id:
-                                findingId,
-                        },
-
-                        data: {
-                            status:
-                                findingStatus,
-                        },
-                    },
-                );
 
                 await this.workItems?.completeMatchingWorkItems(
                     {
@@ -1860,14 +1850,7 @@ export class AuditFindingsService {
                 finding.finding_type,
             )
         ) {
-            const acceptedAction =
-                finding.corrective_actions.find(
-                    (action) =>
-                        action.status ===
-                        'accepted',
-                );
-
-            if (!acceptedAction) {
+            if (finding.status !== 'action_accepted' || finding.corrective_actions[0]?.status !== 'accepted') {
                 throw new BadRequestException(
                     'Chưa có hành động khắc phục được chấp nhận',
                 );
@@ -1876,33 +1859,22 @@ export class AuditFindingsService {
 
         return this.prisma.$transaction(
             async (transaction) => {
-                const closedFinding =
-                    await transaction.audit_findings.update(
-                        {
-                            where: {
-                                id,
-                            },
-
-                            data: {
-                                status:
-                                    'closed',
-
-                                closed_by:
-                                    closedBy ??
-                                    null,
-
-                                closed_at:
-                                    new Date(),
-
-                                close_comment:
-                                    dto.close_comment?.trim() ||
-                                    null,
-                            },
-
-                            include:
-                                this.getDetailInclude(),
-                        },
-                    );
+                const closed = await transaction.audit_findings.updateMany({
+                    where: { id, status: finding.status },
+                    data: {
+                        status: 'closed',
+                        closed_by: closedBy ?? null,
+                        closed_at: new Date(),
+                        close_comment: dto.close_comment?.trim() || null,
+                    },
+                });
+                if (closed.count !== 1) {
+                    throw new ConflictException('Phát hiện đã thay đổi. Vui lòng tải lại.');
+                }
+                const closedFinding = await transaction.audit_findings.findUniqueOrThrow({
+                    where: { id },
+                    include: this.getDetailInclude(),
+                });
 
                 const remainingNc =
                     await transaction.audit_findings.count(

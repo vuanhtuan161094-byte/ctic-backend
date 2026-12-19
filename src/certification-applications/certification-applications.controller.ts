@@ -1,3 +1,5 @@
+import { ResourceAccessService } from '../security/resource-access.service';
+import { resolveApplicationReadScope } from '../security/application-read-scope';
 import {
     Body,
     Controller,
@@ -41,6 +43,7 @@ import { CreateCertificationApplicationDto } from './dto/create-certification-ap
 )
 export class CertificationApplicationsController {
     constructor(
+        private readonly resources: ResourceAccessService,
         private readonly certificationApplicationsService:
             CertificationApplicationsService,
     ) { }
@@ -70,8 +73,11 @@ export class CertificationApplicationsController {
     @ApiOkResponse({
         description: 'Danh sách hồ sơ đăng ký và thông tin khách hàng',
     })
-    findAll() {
-        return this.certificationApplicationsService.findAll();
+    async findAll(@Req() request: SecurityRequest) {
+        const scope = await resolveApplicationReadScope(
+            this.resources, this.actorUserId(request), request.user?.roles ?? [],
+        );
+        return this.certificationApplicationsService.findAll(scope);
     }
 
     @Post()

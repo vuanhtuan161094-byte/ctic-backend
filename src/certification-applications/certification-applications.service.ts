@@ -1,3 +1,4 @@
+import type { ApplicationReadScope } from '../security/application-read-scope';
 import {
     BadRequestException,
     ConflictException,
@@ -73,8 +74,9 @@ export class CertificationApplicationsService {
         return `${prefix}${String(maxSequence + 1).padStart(4, '0')}`;
     }
 
-    async findAll() {
+    async findAll(scope: ApplicationReadScope) {
         return this.prisma.certification_applications.findMany({
+            where: scope.application,
             include: {
                 customers: {
                     select: {
@@ -95,6 +97,7 @@ export class CertificationApplicationsService {
                     },
                 },
                 certification_projects: {
+                    where: scope.project,
                     select: {
                         id: true,
                         project_code: true,
@@ -102,6 +105,7 @@ export class CertificationApplicationsService {
                     },
                 },
                 application_reviews: {
+                    where: scope.review,
                     include: {
                         users: {
                             select: {
@@ -465,7 +469,7 @@ export class CertificationApplicationsService {
         id: string,
         dto: CreateCertificationApplicationDto,
         currentUserId: string,
-        options?: { requireDeclaration?: boolean },
+        options?: { requireDeclaration?: boolean; portalVersion?: Date },
     ) {
         const existing = await this.prisma.certification_applications.findUnique({
             where: { id },
@@ -610,6 +614,18 @@ export class CertificationApplicationsService {
             : existing.status;
 
         return this.prisma.$transaction(async (tx) => {
+            if (options?.portalVersion) {
+                const guard = await tx.certification_applications.updateMany({
+                    where: {
+                        id, customer_id: dto.customer_id, updated_at: options.portalVersion,
+                        status: existing.status, certification_projects: { none: {} },
+                        application_reviews: { none: { workflow_status: { in: existing.status?.toLowerCase() === 'revision_required'
+                            ? ['SUBMITTED', 'APPROVED'] : ['DRAFT', 'RETURNED', 'SUBMITTED', 'APPROVED'] } } },
+                    },
+                    data: { updated_at: new Date() },
+                });
+                if (guard.count !== 1) throw new ConflictException('Đơn đã thay đổi. Vui lòng tải lại trước khi sửa.');
+            }
             await tx.certification_application_sites.deleteMany({
                 where: { application_id: id },
             });
