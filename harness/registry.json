@@ -441,7 +441,12 @@
         "responsive",
         "contextual navigation",
         "tuong tac",
-        "desktop first"
+        "desktop first",
+        "enterprise motion",
+        "motion design",
+        "microinteraction",
+        "reduced motion",
+        "interaction feedback"
       ],
       "requires": [
         "enterprise-ui"
