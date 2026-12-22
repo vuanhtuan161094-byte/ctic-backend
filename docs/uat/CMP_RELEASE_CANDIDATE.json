@@ -6,5 +6,5 @@
   "previous_backend_sha": "a5da6c31edb45214b12298f50c09db91ed3e4049",
   "previous_frontend_sha": "3131f2e6470b35916ae5e28141868a9b84a4c0ec",
   "scope": "local UAT candidate only",
-  "notes": "HOLD: registry-resolved mysql2 candidate must be reviewed and committed; all eight exact push gates and paired receipts required before repin. No approval conferred."
+  "notes": "Registry-resolved mysql2 3.25.0 candidate audited zero findings both scopes, artifact 17532554718. This commit applies exact resolver patch. HOLD until all eight exact push gates and paired receipts verified; no approval conferred."
 }
