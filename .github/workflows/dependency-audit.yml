@@ -43,6 +43,17 @@ jobs:
           fix_status=$?
           set -e
           echo "Non-forced candidate resolver exit: $fix_status"
+          # GHSA-f763-mv98-7rv9: Prisma 7 pins an affected mysql2.
+          # Use the maintainer's published fixed release; never fake lock integrity.
+          # Resolve only in the runner's disposable checkout, not on GitHub HEAD.
+          if node -e 'const a=require("./audit-all.json");const m=a.vulnerabilities?.mysql2;process.exit(m?.via?.some(v=>typeof v==="object"&&v.url?.endsWith("GHSA-f763-mv98-7rv9"))?0:1)'; then
+            npm view mysql2@3.25.0 version dist.integrity dist.tarball dependencies engines --json > audit-mysql2-fixed-registry.json
+            node -e 'const fs=require("fs");const p=require("./package.json");p.overrides={...p.overrides,mysql2:"3.25.0"};fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            node -e 'const a=require("./package-lock.json").packages;const v=Object.entries(a).filter(([k])=>/(^|\/)node_modules\/mysql2$/.test(k));if(!v.length||v.some(([,p])=>p.version!=="3.25.0"||!p.integrity))throw Error("Unexpected mysql2 resolution");console.log("SCOPED_MYSQL2_CANDIDATE",JSON.stringify(v.map(([k,p])=>({path:k,version:p.version,integrity:p.integrity}))))'
+            # Candidate receipt is not the original committed dependency audit gate.
+            # Review actual resolver diff before applying; no auto-commit or push.
+          fi
           set +e
           npm audit --omit=dev --json > audit-candidate-runtime.json
           npm audit --json > audit-candidate-all.json
@@ -59,4 +70,6 @@ jobs:
             audit-*.json
             audit-fix.log
             dependency-candidate.patch
+            package.json
+            package-lock.json
           retention-days: 7

@@ -2,9 +2,9 @@
   "schema": 1,
   "status": "HOLD_NOT_INSTALL_MANIFEST",
   "branch": "feature/ctic-recommendation-ux",
-  "frontend_sha": "3131f2e6470b35916ae5e28141868a9b84a4c0ec",
-  "previous_backend_sha": "55a8f614b7640a3ceb90606a3115c20f9d14b3ce",
-  "previous_frontend_sha": "ad17a7301d4b505f78f4cf6714a3c2816eb9dcbd",
+  "frontend_sha": "bc1eaa61d740355f307cb926c7638e3bf9a29fce",
+  "previous_backend_sha": "a5da6c31edb45214b12298f50c09db91ed3e4049",
+  "previous_frontend_sha": "3131f2e6470b35916ae5e28141868a9b84a4c0ec",
   "scope": "local UAT candidate only",
-  "notes": "Backend SHA is the exact workflow push SHA; never repin release.json until all eight exact push gates and paired receipts are verified. No approval conferred."
+  "notes": "HOLD: registry-resolved mysql2 candidate must be reviewed and committed; all eight exact push gates and paired receipts required before repin. No approval conferred."
 }

@@ -9,7 +9,7 @@ concurrency:
   group: cmp-clean-install-${{ github.ref }}
   cancel-in-progress: true
 env:
-  CMP_RELEASE_FRONTEND_SHA: ${{ github.ref_name == 'feature/ctic-recommendation-ux' && '3131f2e6470b35916ae5e28141868a9b84a4c0ec' || 'bb813829e5596fbc21a4ab2cad8a22bf7eddb7e2' }}
+  CMP_RELEASE_FRONTEND_SHA: ${{ github.ref_name == 'feature/ctic-recommendation-ux' && 'bc1eaa61d740355f307cb926c7638e3bf9a29fce' || 'bb813829e5596fbc21a4ab2cad8a22bf7eddb7e2' }}
   CMP_RELEASE_BRANCH: ${{ github.ref_name }}
 jobs:
   clean-install:
@@ -143,13 +143,13 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name == 'feature/ctic-recommendation-ux' && '55a8f614b7640a3ceb90606a3115c20f9d14b3ce' || '1a181bce83c44c4627f95d49111ac935b7e2eca5' }}
+          ref: ${{ github.ref_name == 'feature/ctic-recommendation-ux' && 'a5da6c31edb45214b12298f50c09db91ed3e4049' || '1a181bce83c44c4627f95d49111ac935b7e2eca5' }}
           path: backend-old
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: ${{ github.ref_name == 'feature/ctic-recommendation-ux' && 'ad17a7301d4b505f78f4cf6714a3c2816eb9dcbd' || 'ae3a5fd59b9cbfe860278f00c60060b8b37c088a' }}
+          ref: ${{ github.ref_name == 'feature/ctic-recommendation-ux' && '3131f2e6470b35916ae5e28141868a9b84a4c0ec' || 'ae3a5fd59b9cbfe860278f00c60060b8b37c088a' }}
           path: frontend-old
           persist-credentials: false
       - uses: actions/checkout@v4

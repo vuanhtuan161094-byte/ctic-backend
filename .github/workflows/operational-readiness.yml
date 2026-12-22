@@ -48,7 +48,7 @@ jobs:
       NODE_ENV: test
       CMP_DATABASE_CONNECTION_ROLE: runtime
       P09_DISABLE_NOTIFICATION_SCHEDULER: '1'
-      CMP_RELEASE_FRONTEND_SHA: ${{ github.ref_name == 'feature/ctic-recommendation-ux' && '3131f2e6470b35916ae5e28141868a9b84a4c0ec' || '04ec387d2139e5534b02289df8919fdefe7bb04b' }}
+      CMP_RELEASE_FRONTEND_SHA: ${{ github.ref_name == 'feature/ctic-recommendation-ux' && 'bc1eaa61d740355f307cb926c7638e3bf9a29fce' || '04ec387d2139e5534b02289df8919fdefe7bb04b' }}
       CMP_RELEASE_BRANCH: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
