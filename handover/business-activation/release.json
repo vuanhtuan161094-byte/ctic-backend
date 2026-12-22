@@ -1,44 +1,48 @@
 {
   "release": "CTIC CMP Business Activation — local UAT only",
-  "branch": "feature/ux-fix-batch01",
+  "branch": "feature/ctic-recommendation-ux",
   "database": "CTIC_Certification_P09_test",
   "backend": {
     "repo": "vuanhtuan161094-byte/ctic-backend",
-    "sha": "9a22a2265e6f1cd9c0afb05cac02caed371f0025",
+    "sha": "d05b2021d9689a1e56f907c4a672d96d14e39244",
     "runs": [
       {
-        "id": 47022837756,
+        "id": 51029536388,
         "name": "CMP Backend Quality"
       },
       {
-        "id": 47022837786,
+        "id": 51029536417,
         "name": "CMP Dependency Audit"
       },
       {
-        "id": 47022837681,
+        "id": 51029536363,
         "name": "CMP Clean SQL Install"
       },
       {
-        "id": 47022837757,
+        "id": 51029536488,
         "name": "CMP Operational Readiness"
       }
     ]
   },
   "frontend": {
     "repo": "vuanhtuan161094-byte/ctic-frontend",
-    "sha": "3ec28c47433cc8712ce600350b61da5cac26b265",
+    "sha": "bc1eaa61d740355f307cb926c7638e3bf9a29fce",
     "runs": [
       {
-        "id": 47021312519,
+        "id": 51028863438,
         "name": "CMP Frontend Quality"
       },
       {
-        "id": 47021312649,
+        "id": 51028863498,
         "name": "CMP Dependency Audit"
       },
       {
-        "id": 47021312596,
+        "id": 51028863444,
         "name": "CMP Browser Quality"
+      },
+      {
+        "id": 51028863591,
+        "name": "CMP Focused Visual QA"
       }
     ]
   }
