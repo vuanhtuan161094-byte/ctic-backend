@@ -8,10 +8,12 @@ param(
 $ErrorActionPreference='Stop'
 if($env:NODE_ENV -eq 'production'){throw 'Production context prohibited.'}
 $release=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'release.json') -Raw | ConvertFrom-Json
-if($release.branch -cne 'feature/ux-fix-batch01' -or $release.database -cne 'CTIC_Certification_P09_test'){throw 'Invalid release manifest.'}
+if($release.branch -cnotin @('feature/ux-fix-batch01','feature/ctic-recommendation-ux') -or $release.database -cne 'CTIC_Certification_P09_test'){throw 'Invalid release manifest.'}
+$isCandidateBranch=$release.branch -ceq 'feature/ctic-recommendation-ux'
 if($release.backend.repo -cne 'vuanhtuan161094-byte/ctic-backend' -or $release.frontend.repo -cne 'vuanhtuan161094-byte/ctic-frontend'){throw 'Invalid release repository.'}
 $backendGates=@('CMP Backend Quality','CMP Dependency Audit','CMP Clean SQL Install','CMP Operational Readiness')
 $frontendGates=@('CMP Frontend Quality','CMP Dependency Audit','CMP Browser Quality')
+if($isCandidateBranch){$frontendGates+= 'CMP Focused Visual QA'}
 foreach($item in @($release.backend,$release.frontend)){
  $required=if($item.repo -eq $release.backend.repo){$backendGates}else{$frontendGates}
  if($item.sha -cnotmatch '^[a-f0-9]{40}$' -or @($item.runs).Count -ne $required.Count){throw 'Invalid SHA or run list.'}
@@ -56,7 +58,7 @@ function Assert-Gates {
   foreach($run in $item.runs){
    $uri='https://api.github.com/repos/'+$item.repo+'/actions/runs/'+[long]$run.id
    $actual=Invoke-RestMethod -Uri $uri -Headers @{'Accept'='application/vnd.github+json';'X-GitHub-Api-Version'='2022-11-28'} -UserAgent 'CTIC-CMP-R10-handover' -TimeoutSec 30
-   if($actual.head_sha -cne $item.sha -or $actual.name -cne $run.name -or $actual.event -cne 'push' -or $actual.status -cne 'completed' -or $actual.conclusion -cne 'success'){
+   if($actual.head_sha -cne $item.sha -or $actual.name -cne $run.name -or $actual.event -cne 'push' -or $actual.status -cne 'completed' -or $actual.conclusion -cne 'success' -or ($isCandidateBranch -and $actual.head_branch -cne $release.branch)){
     throw ("Exact release gate not PASS: "+$item.repo+" / "+$run.name+". Do not install.")
    }
    Write-Host ("PASS "+$item.repo+" / "+$run.name+" / "+$run.id)
@@ -81,6 +83,11 @@ function Assert-Checkout([string]$Dir,$Item){
  foreach($name in @('.env','.env.local','.env.development','.env.development.local','.env.production','.env.production.local','.env.migration')){
   if(Test-Path -LiteralPath (Join-Path $Dir $name)){throw 'Existing environment file; use a new clean checkout.'}
  }
+}
+function Assert-CandidatePair([string]$BackendDir){
+ if(-not $isCandidateBranch){return}
+ $pair=Get-Content -LiteralPath (Join-Path $BackendDir 'docs/uat/CMP_RELEASE_CANDIDATE.json') -Raw | ConvertFrom-Json
+ if($pair.branch -cne $release.branch -or $pair.frontend_sha -cne $release.frontend.sha){throw 'Release pair differs from the backend candidate gate pin.'}
 }
 function Get-Checkout([string]$Dir,$Item){
  if(Test-Path -LiteralPath $Dir){throw 'Target already exists; no overwrite.'}
@@ -112,6 +119,7 @@ if($Mode -eq 'Prepare'){
  New-Item -ItemType Directory -Path $root | Out-Null
  Get-Checkout $backend $release.backend
  Get-Checkout $frontend $release.frontend
+ Assert-CandidatePair $backend
  Write-Host 'PREPARE_PASS. Install SQL Server locally if needed, then run Mode Install.'
  return
 }
@@ -119,6 +127,7 @@ if(-not $sqlReady){throw 'Local SQL TCP unavailable. Install/configure SQL Serve
 if(Test-Path -LiteralPath $privateHome){throw 'Existing installation home detected. Never rerun clean setup into it.'}
 Assert-Checkout $backend $release.backend
 Assert-Checkout $frontend $release.frontend
+Assert-CandidatePair $backend
 $setup=Join-Path $backend 'scripts\install\CMP-CLEAN-INSTALL.ps1'
 & powershell.exe -NoProfile -File $setup -Mode Setup -FrontendPath $frontend -SqlPort $SqlPort -InstallHome $privateHome
 if($LASTEXITCODE -ne 0){throw 'Setup failed. Preserve all partial state for DBA inspection; never repeat setup blindly.'}

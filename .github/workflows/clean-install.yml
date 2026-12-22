@@ -1,13 +1,16 @@
 name: CMP Clean SQL Install
 on:
   push:
-    branches: [feature/ux-fix-batch01]
+    branches: [feature/ux-fix-batch01, feature/ctic-recommendation-ux]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: cmp-clean-install-${{ github.ref }}
   cancel-in-progress: true
+env:
+  CMP_RELEASE_FRONTEND_SHA: ${{ github.ref_name == 'feature/ctic-recommendation-ux' && '3131f2e6470b35916ae5e28141868a9b84a4c0ec' || 'bb813829e5596fbc21a4ab2cad8a22bf7eddb7e2' }}
+  CMP_RELEASE_BRANCH: ${{ github.ref_name }}
 jobs:
   clean-install:
     runs-on: ubuntu-latest
@@ -21,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: bb813829e5596fbc21a4ab2cad8a22bf7eddb7e2
+          ref: ${{ env.CMP_RELEASE_FRONTEND_SHA }}
           path: frontend
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -29,6 +32,11 @@ jobs:
           node-version: 24
       - name: Install clean checkouts
         run: |
+          test "$(git -C backend rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C frontend rev-parse HEAD)" = "$CMP_RELEASE_FRONTEND_SHA"
+          if [ "$CMP_RELEASE_BRANCH" = 'feature/ctic-recommendation-ux' ]; then
+            node -e 'const p=require("./backend/docs/uat/CMP_RELEASE_CANDIDATE.json");if(p.branch!==process.env.CMP_RELEASE_BRANCH||p.frontend_sha!==process.env.CMP_RELEASE_FRONTEND_SHA)throw Error("Candidate pair mismatch")'
+          fi
           git -C backend status --porcelain --untracked-files=no
           git -C frontend status --porcelain --untracked-files=no
           npm --prefix backend ci
@@ -66,6 +74,7 @@ jobs:
           export CMP_R9_FRONTEND_REPO="$GITHUB_WORKSPACE/frontend"
           mkdir -m 700 "$CMP_R9_HOME"
           node scripts/install/cmp-clean-install.cjs setup
+          node -e 'const r=require(process.env.CMP_R9_HOME+"/clean-install-receipt.json");if(r.status!=="CLEAN_INSTALL_PASS"||r.backend_sha!==process.env.GITHUB_SHA||r.frontend_sha!==process.env.CMP_RELEASE_FRONTEND_SHA)throw Error("Install pair mismatch")'
           node scripts/install/cmp-clean-install.cjs doctor
           test -d "$CMP_R9_HOME/initial-storage-snapshot/storage/documents"
           CMP_R9_CONFIRM=BACKUP_LOCAL_P09_TEST_ONLY node scripts/install/cmp-clean-install.cjs backup
@@ -134,19 +143,19 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 1a181bce83c44c4627f95d49111ac935b7e2eca5
+          ref: ${{ github.ref_name == 'feature/ctic-recommendation-ux' && '55a8f614b7640a3ceb90606a3115c20f9d14b3ce' || '1a181bce83c44c4627f95d49111ac935b7e2eca5' }}
           path: backend-old
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: ae3a5fd59b9cbfe860278f00c60060b8b37c088a
+          ref: ${{ github.ref_name == 'feature/ctic-recommendation-ux' && 'ad17a7301d4b505f78f4cf6714a3c2816eb9dcbd' || 'ae3a5fd59b9cbfe860278f00c60060b8b37c088a' }}
           path: frontend-old
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: bb813829e5596fbc21a4ab2cad8a22bf7eddb7e2
+          ref: ${{ env.CMP_RELEASE_FRONTEND_SHA }}
           path: frontend-new
           fetch-depth: 0
           persist-credentials: false
@@ -155,6 +164,9 @@ jobs:
           node-version: 24
       - name: Install four exact checkouts
         run: |
+          test "$(git -C backend-new rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C frontend-new rev-parse HEAD)" = "$CMP_RELEASE_FRONTEND_SHA"
+          # Current branch rehearsal uses the immediately preceding same-schema pair in disposable SQL only.
           for d in backend-old frontend-old backend-new frontend-new; do npm --prefix "$d" ci; done
       - name: Create disposable SQL Server
         shell: bash

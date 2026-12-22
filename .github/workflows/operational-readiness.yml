@@ -15,6 +15,7 @@ on:
       - 'scripts/install/cmp-prepare-industry*'
       - 'scripts/install/industry-reference-candidate.cjs'
       - 'docs/uat/CMP_OPERATIONAL_READINESS.md'
+      - 'docs/uat/CMP_RELEASE_CANDIDATE.json'
       - '.github/workflows/operational-readiness.yml'
       - 'src/master-data-configuration/operational-standard-policy*'
       - 'src/master-data-configuration/standard-edition-lifecycle*'
@@ -47,6 +48,8 @@ jobs:
       NODE_ENV: test
       CMP_DATABASE_CONNECTION_ROLE: runtime
       P09_DISABLE_NOTIFICATION_SCHEDULER: '1'
+      CMP_RELEASE_FRONTEND_SHA: ${{ github.ref_name == 'feature/ctic-recommendation-ux' && '3131f2e6470b35916ae5e28141868a9b84a4c0ec' || '04ec387d2139e5534b02289df8919fdefe7bb04b' }}
+      CMP_RELEASE_BRANCH: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,13 +64,17 @@ jobs:
         if: matrix.independent_run == 1
         with:
           repository: vuanhtuan161094-byte/ctic-frontend
-          ref: 04ec387d2139e5534b02289df8919fdefe7bb04b
+          ref: ${{ env.CMP_RELEASE_FRONTEND_SHA }}
           path: paired-frontend
           persist-credentials: false
       - name: Build paired browser client
         if: matrix.independent_run == 1
         working-directory: paired-frontend
         run: |
+          test "$(git rev-parse HEAD)" = "$CMP_RELEASE_FRONTEND_SHA"
+          if [ "$CMP_RELEASE_BRANCH" = 'feature/ctic-recommendation-ux' ]; then
+            node -e 'const p=require("../docs/uat/CMP_RELEASE_CANDIDATE.json");if(p.branch!==process.env.CMP_RELEASE_BRANCH||p.frontend_sha!==process.env.CMP_RELEASE_FRONTEND_SHA)throw Error("Candidate pair mismatch")'
+          fi
           npm ci
           npm --prefix e2e ci
           e2e/node_modules/.bin/playwright install --with-deps chromium
@@ -198,7 +205,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          node -e 'const fs=require("fs");const p=process.env.RUNNER_TEMP+"/business-results.json";if(!fs.existsSync(p))throw Error("Missing executed test report");const r=JSON.parse(fs.readFileSync(p));const evidence={backend_sha:process.env.GITHUB_SHA,independent_run:${{ matrix.independent_run }},database:"CTIC_Certification_P09_test",test_suites:r.numTotalTestSuites,passed_suites:r.numPassedTestSuites,tests:r.numTotalTests,passed:r.numPassedTests,failed:r.numFailedTests,pending:r.numPendingTests,frontend_sha:${{ matrix.independent_run }}===1?"04ec387d2139e5534b02289df8919fdefe7bb04b":null,scope:"CI_SERVICE_API_SQL_NOT_MANUAL_UAT",success:r.success};fs.writeFileSync(process.env.RUNNER_TEMP+"/business-receipt.json",JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));console.log("::notice::SQL suites="+r.numPassedTestSuites+", tests="+r.numPassedTests+", failed="+r.numFailedTests+", pending="+r.numPendingTests);if(!r.success||r.numTotalTestSuites!==21||r.numPassedTestSuites!==21||r.numPendingTests!==0)process.exitCode=1;'
+          node -e 'const fs=require("fs");const p=process.env.RUNNER_TEMP+"/business-results.json";if(!fs.existsSync(p))throw Error("Missing executed test report");const r=JSON.parse(fs.readFileSync(p));const evidence={backend_sha:process.env.GITHUB_SHA,independent_run:${{ matrix.independent_run }},database:"CTIC_Certification_P09_test",test_suites:r.numTotalTestSuites,passed_suites:r.numPassedTestSuites,tests:r.numTotalTests,passed:r.numPassedTests,failed:r.numFailedTests,pending:r.numPendingTests,frontend_sha:${{ matrix.independent_run }}===1?process.env.CMP_RELEASE_FRONTEND_SHA:null,scope:"CI_SERVICE_API_SQL_NOT_MANUAL_UAT",success:r.success};fs.writeFileSync(process.env.RUNNER_TEMP+"/business-receipt.json",JSON.stringify(evidence,null,2));console.log(JSON.stringify(evidence));console.log("::notice::SQL suites="+r.numPassedTestSuites+", tests="+r.numPassedTests+", failed="+r.numFailedTests+", pending="+r.numPendingTests);if(!r.success||r.numTotalTestSuites!==21||r.numPassedTestSuites!==21||r.numPendingTests!==0)process.exitCode=1;'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
