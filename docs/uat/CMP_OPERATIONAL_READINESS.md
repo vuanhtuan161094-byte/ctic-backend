@@ -22,3 +22,6 @@ Two independent CI jobs each require 21 P.08/P.09 SQL suites with zero pending t
 The UNSD original correspondence includes section, division, group and class rows; preserve all 996 valid pairs and partial flags, not just level 4. A separate public-source job attempts actual original-byte downloads and candidate export without any private CTIC data. It fails closed if source availability/format/validation fails; no incomplete artifact is promoted. A successful download is not owner approval.
 
 First independent SQL runs: 24/34 in each, five suites failed. Investigation: outdated test fixtures bypassed new SUBMIT and P09 independent restoration requirements, missing physical OOXML source and storage layout, missing isolated import actor. Tests updated to exercise current guarded workflow; no product approval guard relaxed. No PASS asserted until repeat runs complete.
+
+## Current owner readiness coordination
+See [TOTAL BUSINESS READINESS 2026-12-22](CMP_TOTAL_BUSINESS_READINESS_20261222.md). Historical SQL and install baselines remain separate from current candidate; no installer repin.
