@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -12,6 +13,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 jest.setTimeout(60_000);
 
 const ids = {
+  scheme: randomUUID(),
   customerUser: '10000000-0000-4000-8000-000000000001',
   unmappedUser: '10000000-0000-4000-8000-000000000002',
   coordinator: '10000000-0000-4000-8000-000000000003',
@@ -190,6 +192,9 @@ describeRealDatabase('Phase 3.1 Customer Portal foundation (real database e2e)',
         ],
       },
     });
+    await database.standard_editions.deleteMany({ where: { scheme_id: ids.scheme } });
+    await database.scheme_configuration_versions.deleteMany({ where: { scheme_id: ids.scheme } });
+    await database.certification_schemes.deleteMany({ where: { id: ids.scheme } });
     await database.customers.deleteMany({
       where: { id: { in: customerIds } },
     });
@@ -417,7 +422,12 @@ describeRealDatabase('Phase 3.1 Customer Portal foundation (real database e2e)',
         validationError: { target: false, value: false },
       }),
     );
-    await app.init();
+    if (process.env.CMP_BROWSER_FRONTEND && process.env.GITHUB_ACTIONS === 'true') {
+      app.enableCors({ origin: 'http://127.0.0.1:5173' });
+      await app.listen(3000, '127.0.0.1');
+    } else {
+      await app.init();
+    }
 
     prisma = app.get(PrismaService);
     jwt = app.get(JwtService);
@@ -472,16 +482,46 @@ describeRealDatabase('Phase 3.1 Customer Portal foundation (real database e2e)',
       standard_name: 'ISO 9001:2015',
       certification_scope: 'Manufacture of example products',
       headquarters_address: 'Customer A address',
+      contact_name: 'SYN · Quality team', contact_email: 'quality@example.invalid',
+      total_employee_count: 90, employee_count: 80, shift_count: 2, shift1_count: 45, shift2_count: 35,
+      certificate_languages: ['Vietnamese', 'English'],
       declaration_accepted: false,
       sites: [
         {
           site_no: 1,
           address: 'Customer A address',
           activities: 'Manufacture of example products',
-          is_headquarters: true,
+          employee_count: 45, is_headquarters: true,
         },
+        { site_no: 2, site_name: 'SYN · Warehouse', address: 'Customer A secondary address',
+          activities: 'Storage', employee_count: 35, is_headquarters: false },
       ],
     };
+
+    // Exercise the intake guard on an empty disposable SQL database.
+    // Never activate or overwrite an existing scheme.
+    const effective_from = new Date('2020-01-01');
+    await prisma.certification_schemes.create({
+      data: {
+        id: ids.scheme, code: 'QMS', name: 'SYN · Portal intake fixture', status: 'ACTIVE',
+        standards: { create: {
+          standard_code: 'ISO 9001', edition: '2015', standard_name: 'SYN · Portal intake',
+          effective_from, status: 'ACTIVE',
+        } },
+        configurations: { create: {
+          version_no: 1, status: 'ACTIVE', effective_from,
+          cycle_duration_months: 36, surveillance_frequency_months: 12,
+          stage1_applicable: true, validity_duration_months: 36, renewal_window_days: 90,
+          reminder_lead_days: 30, required_audit_types: '["STAGE_1","STAGE_2"]',
+          required_decision_types: '["INITIAL"]',
+        } },
+      },
+    });
+    await request(app.getHttpServer())
+      .post('/customer-portal/me/applications')
+      .set('Authorization', bearer(customerToken))
+      .send({ ...payload, standard_name: 'ISO 9001:2026' })
+      .expect(400);
 
     const created = await request(app.getHttpServer())
       .post('/customer-portal/me/applications')
@@ -499,19 +539,47 @@ describeRealDatabase('Phase 3.1 Customer Portal foundation (real database e2e)',
       .set('Authorization', bearer(customerToken))
       .expect(400);
 
-    await request(app.getHttpServer())
-      .patch(`/customer-portal/me/applications/${createdApplicationId}`)
-      .set('Authorization', bearer(customerToken))
-      .send({ ...payload, declaration_accepted: true })
-      .expect(200);
-
-    await request(app.getHttpServer())
-      .post(`/customer-portal/me/applications/${createdApplicationId}/submit`)
-      .set('Authorization', bearer(customerToken))
-      .expect(201)
-      .expect((response) => {
-        expect(response.body.portal_status).toBe('SUBMITTED');
+    if (process.env.CMP_BROWSER_FRONTEND && process.env.GITHUB_ACTIONS === 'true') {
+      await new Promise<void>((resolve, reject) => {
+        const child = execFile(process.execPath, ['scripts/tests/live-portal-intake.cjs'],
+          { timeout: 48000 }, (error) => error ? reject(error) : resolve());
+        child.stdin?.end(JSON.stringify({
+          code: created.body.application_code,
+          session: { access_token: customerToken, user: {
+            id: ids.customerUser, username: 'p3_e2e_customer', roles: ['CUSTOMER'],
+          } },
+        }));
       });
+    } else {
+      const saved = await request(app.getHttpServer())
+        .patch(`/customer-portal/me/applications/${createdApplicationId}`)
+        .set('If-Match', JSON.stringify(created.body.updated_at))
+        .set('Authorization', bearer(customerToken))
+        .send({ ...payload, declaration_accepted: true })
+        .expect(200);
+
+      await request(app.getHttpServer())
+        .patch(`/customer-portal/me/applications/${createdApplicationId}`)
+        .set('Authorization', bearer(customerToken))
+        .set('If-Match', JSON.stringify(created.body.updated_at)).send(payload).expect(409);
+      const submit = () => request(app.getHttpServer())
+        .post(`/customer-portal/me/applications/${createdApplicationId}/submit`)
+        .set('If-Match', JSON.stringify(saved.body.updated_at))
+        .set('Authorization', bearer(customerToken));
+      const attempts = await Promise.all([submit(), submit()]);
+      expect(attempts.filter(r => r.status === 201)).toHaveLength(1);
+      expect([400, 409]).toContain(attempts.find(r => r.status !== 201)?.status);
+      expect(attempts.find(r => r.status === 201)?.body.portal_status).toBe('SUBMITTED');
+    }
+    await request(app.getHttpServer()).patch(`/customer-portal/me/applications/${createdApplicationId}`)
+      .set('Authorization', bearer(customerToken)).send(payload).expect(400);
+    expect(await prisma.certification_applications.findUniqueOrThrow({
+      where: { id: createdApplicationId }, include: { sites: { orderBy: { site_no: 'asc' } } },
+    })).toMatchObject({ status: 'submitted', declaration_accepted: true, employee_count: 80,
+      sites: [{ site_no: 1, employee_count: 45 }, { site_no: 2, employee_count: 35 }] });
+    expect(await prisma.work_items.count({ where: {
+      entity_id: createdApplicationId, action_code: 'application.intake',
+    } })).toBe(1);
 
     const workItem = await prisma.work_items.findFirst({
       where: {

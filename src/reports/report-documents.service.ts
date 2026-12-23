@@ -11,7 +11,7 @@ import {
     unlinkSync,
 } from 'fs';
 import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 
 import { DocumentFilesService } from '../document-files/document-files.service';
 import { getStorageConfig } from '../common/storage-config';
@@ -61,7 +61,7 @@ function loadOoxmlTemplateEngine(): OoxmlTemplateEngine {
 
 const templateEngine = loadOoxmlTemplateEngine();
 
-type DocumentFormat = 'docx' | 'pdf';
+type DocumentFormat = 'docx' | 'pdf' | 'both';
 type JsonObject = Record<string, unknown>;
 
 interface ReportDocumentDefinition {
@@ -936,6 +936,10 @@ export class ReportDocumentsService {
         );
     }
 
+    async savePhotoSet(id:string,file:Express.Multer.File,expectedCurrent:string,userId:string){
+        return this.documentFilesService.uploadReportPhotoSet(id,file,expectedCurrent,userId);
+    }
+
     async generate(
         id: string,
         format: string,
@@ -945,7 +949,7 @@ export class ReportDocumentsService {
             .trim()
             .toLowerCase() as DocumentFormat;
 
-        if (!['docx', 'pdf'].includes(normalizedFormat)) {
+        if (!['docx', 'pdf', 'both'].includes(normalizedFormat)) {
             throw new BadRequestException(
                 'Định dạng chỉ chấp nhận docx hoặc pdf',
             );
@@ -999,6 +1003,26 @@ export class ReportDocumentsService {
             ),
             `R${report.version_no}`,
         ].join('_');
+
+        if (normalizedFormat === 'both') {
+            const snapshotHash = createHash('sha256').update(JSON.stringify(built.snapshot)).digest('hex');
+            try {
+                await this.convertToPdf(docxPath, pdfPath);
+                const base = { entity_type: 'report', entity_id: report.id, document_type: built.definition.documentType,
+                    uploaded_by: userId ?? null, note: `${built.definition.label} · Cặp Word/PDF cùng snapshot SHA-256: ${snapshotHash}` };
+                const documents = await this.documentFilesService.registerGeneratedPair(
+                    { ...base, file_kind: 'generated_docx', original_name: `${sourceName}.docx`, stored_name: docxStoredName,
+                        absolute_path: docxPath, mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+                    { ...base, file_kind: 'generated_pdf', original_name: `${sourceName}.pdf`, stored_name: pdfStoredName,
+                        absolute_path: pdfPath, mime_type: 'application/pdf' },
+                );
+                return { format: normalizedFormat, preview: built.preview, document: documents[0], documents, snapshot_sha256: snapshotHash };
+            } catch (error) {
+                if (existsSync(docxPath)) unlinkSync(docxPath);
+                if (existsSync(pdfPath)) unlinkSync(pdfPath);
+                throw error;
+            }
+        }
 
         try {
             if (normalizedFormat === 'docx') {

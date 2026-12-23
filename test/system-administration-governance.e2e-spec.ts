@@ -119,7 +119,7 @@ describeRealDatabase('Phase 9 system administration governance (real SQL Server 
     it('returns safe app governance and detailed ADMIN health without secrets or raw storage paths', async () => {
         const overview = await administration.getOverview();
         expect(overview.security.arbitrary_role_designer).toBe(false);
-        expect(overview.customer_access.mutation_authority).toBe('PHASE_3_2B_WORKFLOW_ONLY');
+        expect(overview.customer_access.mutation_authority).toBe('CONTROLLED_DIRECT_OR_REQUEST_WORKFLOW');
         const health = await administration.getDetailedHealth();
         expect(health.database.migration_count).toBeGreaterThanOrEqual(28);
         expect(health.secrets_exposed).toBe(false);

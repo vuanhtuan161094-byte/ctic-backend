@@ -172,7 +172,7 @@ export class AuditDocumentsController {
     @ApiQuery({
         name: 'format',
         required: true,
-        enum: ['docx', 'pdf'],
+        enum: ['docx', 'pdf', 'both'],
     })
     @ApiQuery({
         name: 'memberId',
@@ -213,6 +213,9 @@ export class AuditDocumentsController {
 
         @Req()
         request: SecurityRequest,
+
+        @Query('expectedSnapshot')
+        expectedSnapshot?: string,
     ) {
         await this.resourceAccess.assertEntityAccess(
             { entity_type: 'audit_plan', entity_id: planId },
@@ -227,6 +230,7 @@ export class AuditDocumentsController {
             memberId,
             programKey,
             findingId,
+            expectedSnapshot,
         );
     }
 }

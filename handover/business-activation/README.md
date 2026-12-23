@@ -1,6 +1,10 @@
 # CTIC CMP — Business Activation / local UAT
 
-This package downloads the Operational Readiness exact SHA pair in release.json; the handover files are not a new runtime release. All seven exact GitHub Actions push runs must report success before Prepare/Install. No automatic update to HEAD. No production, DEMO, old SQL restoration or existing directory overwrite.
+This package downloads the Operational Readiness exact SHA pair in release.json; the handover files are not a new runtime release. All eight exact GitHub Actions push runs must report success before Prepare/Install. No automatic update to HEAD. No production, DEMO, old SQL restoration or existing directory overwrite.
+
+## Accepted runtime — 2026-12-22
+
+Backend `d05b2021d9689a1e56f907c4a672d96d14e39244`; frontend `bc1eaa61d740355f307cb926c7638e3bf9a29fce`; branch `feature/ctic-recommendation-ux`. Eight exact-push gates PASS. P09 UX09-05/06/07 technical LOCK, existing P08/UX01–04 LOCK retained. Focused 82/82 (0 flaky), Browser 246 PASS / 10 skipped, Backend 981/981, Frontend 513/513, both dependency audits zero findings, SQL 169/169 across two independent isolated runs. The tested runtime pins are intentionally ancestors of this manifest-only handover commit. No production authorization or owner UAT; only a fresh local UAT installation. Windows handover validation is separate from the eight runtime gates.
 
 ## On Windows after deleting SQL
 

@@ -196,17 +196,18 @@ export class CommercialManagementReportingService {
         const [customer, application, project, scheme] = await Promise.all([
             this.prisma.customers.findUnique({ where: { id: dto.customer_id }, select: { id: true, status: true } }),
             dto.application_id ? this.prisma.certification_applications.findUnique({ where: { id: dto.application_id }, select: { id: true, customer_id: true } }) : null,
-            dto.project_id ? this.prisma.certification_projects.findUnique({ where: { id: dto.project_id }, select: { id: true, application_id: true } }) : null,
+            dto.project_id ? this.prisma.certification_projects.findUnique({ where: { id: dto.project_id }, select: { id: true, application_id: true, certification_applications: { select: { customer_id: true } } } }) : null,
             dto.scheme_id ? this.prisma.certification_schemes.findUnique({ where: { id: dto.scheme_id }, select: { id: true, status: true } }) : null,
         ]);
         if (!customer || customer.status === 'inactive') throw new NotFoundException('Không tìm thấy khách hàng hoạt động');
         if (dto.application_id && (!application || application.customer_id !== dto.customer_id)) throw new BadRequestException('Đơn đăng ký không thuộc khách hàng');
-        if (dto.project_id && (!project || (application && project.application_id !== application.id))) throw new BadRequestException('Hồ sơ không khớp đơn đăng ký');
+        if (dto.project_id && (!project || project.certification_applications.customer_id !== dto.customer_id || (application && project.application_id !== application.id))) throw new BadRequestException('Hồ sơ không khớp đơn đăng ký');
         if (dto.scheme_id && (!scheme || scheme.status !== 'ACTIVE')) throw new BadRequestException('Scheme không còn khả dụng');
         let approvedMandays: Prisma.Decimal | null = null;
-        if (application) {
+        const applicationId = application?.id ?? project?.application_id;
+        if (applicationId) {
             const review = await this.prisma.application_reviews.findFirst({
-                where: { application_id: application.id, workflow_status: 'APPROVED' },
+                where: { application_id: applicationId, workflow_status: 'APPROVED', approved_at: { not: null } },
                 orderBy: [{ approved_at: 'desc' }, { created_at: 'desc' }],
                 select: { final_mandays: true },
             });

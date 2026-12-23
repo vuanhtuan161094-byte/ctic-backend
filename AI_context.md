@@ -1,3 +1,10 @@
+# CURRENT CHECKPOINT — 2026-12-22
+FINAL EIGHT-GATE RELEASE ACCEPTANCE. Accepted exact runtime frontend bc1eaa61d740355f307cb926c7638e3bf9a29fce/backend d05b2021d9689a1e56f907c4a672d96d14e39244; branch feature/ctic-recommendation-ux. ALL 8 exact push gates PASS: front 51028863438 quality 513/513, 51028863498 dependency zero, 51028863591 focused 82/82 zero flaky, 51028863444 browser 246 PASS/10 skipped; backend 51029536388 quality 981/981, 51029536417 dependency zero, 51029536363 clean install/update/launcher, 51029536488 operational readiness two isolated SQL runs 85+84/169. F11 assignment both projects PASS; manifest 17535295624 verified 154/154 images. Receipts 17534363980 clean and 17534737951 update exact pair; SQL 17534372434 and 17534541960 verified. P09 UX05/06/07 TECHNICAL LOCK on exact runtime pair; prior P08/UX01–04 retained. Handover release.json repinned to accepted runtime, README 8 gates, no runtime change. Manifest-only commit is not the runtime SHA. Windows Business Handover validation/artifact still required before final handoff; owner actual Windows install, approved data/forms, role-driven UAT, recovery and production gates remain separate OPEN/HOLD. No old SQL, Codex, new branch/installer/Harness, main merge, production or official approval. See docs/uat/CMP_FINAL_EIGHT_GATE_ACCEPTANCE_20261222.md; verify live refs and relay.
+
+<!-- END CURRENT CHECKPOINT -->
+
+---
+
 # CURRENT AUTHORITY — 2026-12-12
 
 Read [MASTER_HANDOVER_CODEX_CLOUD.md](MASTER_HANDOVER_CODEX_CLOUD.md) first. It supersedes conflicting October 2026 environment, DEMO/SQL and branch instructions below. The owner deleted old synthetic SQL. Do not restore it. Current scope is P.08/P.09 only; new task branches/PRs permitted; no main merge or production. Current exact runtime checkpoints and known Browser FAIL are in the master directive. Historical sections below are retained for evidence, not current instructions.

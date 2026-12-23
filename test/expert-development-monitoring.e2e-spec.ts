@@ -2,7 +2,9 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
+import { unlinkSync } from 'node:fs';
+import { resolveDocumentStoragePath } from '../src/common/storage-config';
 import type { NextFunction, Request, Response } from 'express';
 import request from 'supertest';
 import { App } from 'supertest/types';
@@ -74,6 +76,8 @@ describeRealDatabase('Phase 4B expert training, witness and performance monitori
   let adminToken = '';
   let coordinatorToken = '';
   let trainingId = '';
+  let uploadedName: string | undefined;
+  let newExpertId: string | undefined;
   let witnessId = '';
   const createdRoleIds: string[] = [];
   const createdPermissionIds: string[] = [];
@@ -141,6 +145,10 @@ describeRealDatabase('Phase 4B expert training, witness and performance monitori
     await prisma.expert_competency_reviews.deleteMany({ where: { competency_id: ids.competency } });
     await prisma.expert_competency_evidences.deleteMany({ where: { competency_id: ids.competency } });
     await prisma.expert_competencies.deleteMany({ where: { id: ids.competency } });
+    if (newExpertId) {
+      await prisma.expert_training_records.deleteMany({ where: { expert_id: newExpertId } });
+      await prisma.experts.deleteMany({ where: { id: newExpertId } });
+    }
     await prisma.experts.deleteMany({ where: { id: ids.expert } });
     await prisma.user_sessions.deleteMany({ where: { user_id: { in: [ids.admin, ids.coordinator] } } });
     await prisma.user_roles.deleteMany({ where: { user_id: { in: [ids.admin, ids.coordinator] } } });
@@ -162,6 +170,8 @@ describeRealDatabase('Phase 4B expert training, witness and performance monitori
     const documentsManagePermissionId = await ensurePermission('documents.manage', ids.documentsManagePermission);
     await ensureGrant(adminRoleId, readPermissionId);
     await ensureGrant(adminRoleId, managePermissionId);
+    await ensureGrant(adminRoleId, documentsManagePermissionId);
+    await ensureGrant(adminRoleId, await ensurePermission('documents.read', randomUUID()));
     await ensureGrant(coordinatorRoleId, readPermissionId);
     await ensureGrant(coordinatorRoleId, documentsManagePermissionId);
 
@@ -239,8 +249,48 @@ describeRealDatabase('Phase 4B expert training, witness and performance monitori
 
   afterAll(async () => {
     if (prisma) await cleanup(true);
+    if (uploadedName) unlinkSync(resolveDocumentStoragePath(uploadedName));
     if (app) await app.close();
   }, 180_000);
+
+  it('creates a draft expert through HTTP, completes a plan once and evaluates separately without granting authority', async () => {
+    const post = (path: string, token = adminToken) => request(app.getHttpServer()).post(path).set('Authorization', bearer(token));
+    const profile = await post('/experts').send({
+      user_id: ids.coordinator, employee_code: 'SYN-R1', employment_type: 'internal',
+      education_summary: 'SYN · Quality management', experience_summary: 'SYN · 2022–2025',
+    }).expect(201);
+    newExpertId = profile.body.id;
+    expect(profile.body.profile_status).toBe('DRAFT');
+    const planned = await post(`/experts/${newExpertId}/trainings`).send({
+      training_type: 'INTERNAL', delivery_mode: 'IN_PERSON', title: 'SYN · Evidence review',
+      start_date: '2025-11-18', end_date: '2025-11-19', duration_hours: 12, status: 'PLANNED',
+    }).expect(201);
+    const url = `/experts/${newExpertId}/trainings/${planned.body.id}`;
+    const evaluate = () => post(url + '/evaluate').send({ method: 'TEST', result: 'SATISFACTORY', score: 85 });
+    await evaluate().expect(400);
+    await post(url + '/complete', coordinatorToken).expect(403);
+    await post(url + '/complete').expect(201);
+    await post(url + '/complete').expect(201);
+    const where = { id: planned.body.id };
+    expect(await prisma.expert_training_records.findUnique({ where })).toMatchObject({
+      status: 'COMPLETED', effectiveness_result: null, evaluated_at: null,
+    });
+    expect(await prisma.audit_logs.count({ where: {
+      entity_id: planned.body.id, user_id: ids.admin, action: 'EXPERT_TRAINING_COMPLETED',
+    } })).toBe(1);
+    await post(url + '/cancel').send({ reason: 'SYN invalid late cancellation' }).expect(400);
+    const attempts = await Promise.all([evaluate(), evaluate()]);
+    expect(attempts.map(r => r.status).sort()).toEqual([201, 409]);
+    await post(url + '/evaluate').send({ method: 'TEST', result: 'UNSATISFACTORY', score: 10 }).expect(409);
+    expect(await prisma.audit_logs.count({ where: {
+      entity_id: planned.body.id, action: 'EXPERT_TRAINING_EVALUATED',
+    } })).toBe(1);
+    expect(await prisma.expert_training_records.findUnique({ where })).toMatchObject({
+      effectiveness_result: 'SATISFACTORY', evaluated_by: ids.admin,
+    });
+    expect(await prisma.experts.findUnique({ where: { id: newExpertId } })).toMatchObject({ profile_status: 'DRAFT' });
+    expect(await prisma.expert_competencies.count({ where: { expert_id: newExpertId } })).toBe(0);
+  });
 
   it('creates training, keeps its document projection and records post-training effectiveness', async () => {
     const response = await request(app.getHttpServer())
@@ -264,22 +314,19 @@ describeRealDatabase('Phase 4B expert training, witness and performance monitori
     trainingId = response.body.id;
     expect(trainingId).toBeTruthy();
 
-    await prisma.documentFile.create({
-      data: {
-        id: ids.document,
-        entity_type: 'expert_training_record',
-        entity_id: trainingId,
-        document_type: 'training_evidence',
-        file_kind: 'attachment',
-        original_name: 'training-certificate.pdf',
-        stored_name: 'p4b-training-certificate.pdf',
-        file_url: 'storage/e2e/p4b-training-certificate.pdf',
-        mime_type: 'application/pdf',
-        file_size: 128,
-        sha256: 'b'.repeat(64),
-        uploaded_by: ids.admin,
-      },
-    });
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+    const upload = await request(app.getHttpServer()).post('/document-files/upload')
+      .set('Authorization', bearer(adminToken))
+      .field('entity_type', 'expert_training_record').field('entity_id', trainingId)
+      .field('document_type', 'training_evidence').field('file_kind', 'attachment')
+      .attach('file', png, { filename: 'synthetic-evidence.png', contentType: 'image/png' })
+      .expect(201);
+    const stored = await prisma.documentFile.findUniqueOrThrow({ where: { id: upload.body.id } });
+    uploadedName = stored.stored_name;
+    expect(stored.sha256?.toLowerCase()).toBe(createHash('sha256').update(png).digest('hex'));
+    const original = await request(app.getHttpServer()).get(`/document-files/${stored.id}/download`)
+      .set('Authorization', bearer(adminToken)).expect(200);
+    expect(original.body).toEqual(png);
 
     await request(app.getHttpServer())
       .post(`/experts/${ids.expert}/trainings/${trainingId}/evaluate`)
@@ -299,7 +346,7 @@ describeRealDatabase('Phase 4B expert training, witness and performance monitori
 
     const training = development.body.trainings.find((item: { id: string }) => item.id === trainingId);
     expect(training.effectiveness_result).toBe('SATISFACTORY');
-    expect(training.attachments[0].download_url).toBe(`/document-files/${ids.document}/download`);
+    expect(training.attachments[0].download_url).toBe(`/document-files/${stored.id}/download`);
     expect(development.body.governance.training.effectiveness_pending).toBe(0);
   });
 

@@ -8,6 +8,7 @@ import {
 
 import {
     Prisma,
+    type DocumentFile,
 } from '@prisma/client';
 
 import {
@@ -27,6 +28,7 @@ import {
     verifyStoredFileIntegrity,
 } from '../common/upload-security';
 
+import { REPORT_PHOTO_SET, validateReportPhotoSet } from '../common/report-photo-set';
 import { UploadDocumentFileDto } from './dto/upload-document-file.dto';
 import { UploadCustomerCorrectiveActionEvidenceDto } from './dto/upload-customer-corrective-action-evidence.dto';
 import { UploadCustomerOrganizationChangeAttachmentDto } from '../customer-portal/dto/upload-customer-organization-change-attachment.dto';
@@ -689,6 +691,9 @@ export class DocumentFilesService {
             );
         }
 
+        if (dto.document_type.trim().toLowerCase() === REPORT_PHOTO_SET) {
+            throw new BadRequestException('Tập ảnh F.09 phải lưu qua workspace báo cáo');
+        }
         const normalizedEntityType = dto.entity_type
             .trim()
             .toLowerCase()
@@ -768,6 +773,20 @@ export class DocumentFilesService {
             const documentFile =
                 await this.prisma.$transaction(
                     async (tx) => {
+                        if (normalizedEntityType === 'corrective_action') {
+                            if (entityType !== 'corrective_action' || documentType !== 'corrective_action_evidence' || dto.file_kind !== 'attachment') {
+                                throw new BadRequestException('Bằng chứng CAP phải là tệp đính kèm đúng loại.');
+                            }
+                            const pending = await tx.corrective_actions.findFirst({
+                                where: { id: dto.entity_id, status: 'submitted', audit_findings: { status: 'response_submitted' } },
+                                select: { audit_findings: { select: {
+                                    corrective_actions: { orderBy: { version_no: 'desc' }, take: 1, select: { id: true } },
+                                } } },
+                            });
+                            if (pending?.audit_findings.corrective_actions[0]?.id.toLowerCase() !== dto.entity_id.toLowerCase()) {
+                                throw new ConflictException('Chỉ được tải bằng chứng cho phiên bản CAP hiện hành đang chờ xem xét');
+                            }
+                        }
                         if (ownUserId) await this.assertOwnCompetencyEvidence(dto.entity_id, ownUserId, true, tx);
                         const latestVersion =
                             await tx.documentFile.aggregate(
@@ -1156,6 +1175,72 @@ export class DocumentFilesService {
             this.removePhysicalFile(input.absolute_path);
             throw error;
         }
+    }
+
+    /** PP02 pilot: Word/PDF generated from a single rendered snapshot.
+     * Caller must use the existing generation authorization. No new upload route.
+     */
+    async registerGeneratedPair(word: RegisterGeneratedDocumentInput, pdf: RegisterGeneratedDocumentInput) {
+        const inputs = [word, pdf];
+        if (word.file_kind !== 'generated_docx' || pdf.file_kind !== 'generated_pdf' ||
+            word.entity_type !== pdf.entity_type || word.entity_id !== pdf.entity_id ||
+            word.document_type !== pdf.document_type || word.absolute_path === pdf.absolute_path) {
+            throw new BadRequestException('Cặp Word/PDF không cùng nguồn tài liệu');
+        }
+        const validated = inputs.map(input => validateGeneratedDocument(input.absolute_path, input.original_name, input.mime_type));
+        const records = await this.prisma.$transaction(async tx => {
+            const created: DocumentFile[] = [];
+            for (const [index, input] of inputs.entries()) {
+                const file = validated[index];
+                const key = { entity_type: input.entity_type.trim(), entity_id: input.entity_id,
+                    document_type: input.document_type.trim(), file_kind: input.file_kind };
+                const latest = await tx.documentFile.aggregate({ where: key, _max: { version_no: true } });
+                await tx.documentFile.updateMany({ where: { ...key, is_current: true }, data: { is_current: false } });
+                created.push(await tx.documentFile.create({ data: {
+                    ...key, original_name: file.originalName, stored_name: input.stored_name,
+                    file_url: `/uploads/documents/${input.stored_name}`, mime_type: file.mimeType,
+                    file_size: file.fileSize, sha256: file.sha256, version_no: (latest._max.version_no ?? 0) + 1,
+                    is_current: true, note: input.note?.trim() || null, uploaded_by: input.uploaded_by ?? null,
+                } }));
+            }
+            // Preserve audit evidence atomically with the two generated versions.
+            if (word.uploaded_by) {
+                for (const input of inputs) await tx.audit_logs.create({ data: {
+                    user_id: word.uploaded_by, action: `GENERATE_${input.document_type.toUpperCase()}_${input.file_kind === 'generated_docx' ? 'DOCX' : 'PDF'}`,
+                    entity_type: input.entity_type, entity_id: input.entity_id,
+                } });
+            }
+            return created;
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        return records.map(record => this.withDownloadUrl(record));
+    }
+
+    /** A whole-set attachment, not a sequence of images replacing one another. */
+    async uploadReportPhotoSet(reportId:string,file:Express.Multer.File,expectedCurrent:string,userId:string) {
+        if(!userId || !expectedCurrent || !file) throw new BadRequestException('Thiếu phiên bản nguồn hoặc tập ảnh');
+        const validated=validateUploadedFile(file,'attachment');
+        if(validated.extension!=='.zip')throw new BadRequestException('Chỉ nhận ZIP tập ảnh');
+        const manifest=validateReportPhotoSet(file.path,reportId);
+        if(manifest.sha256!==validated.sha256)throw new ConflictException('Tập ảnh thay đổi trong lúc xác minh');
+        const promoted=promoteValidatedUpload(file,validated.extension);
+        try{
+            const record=await this.prisma.$transaction(async tx=>{
+                const report=await tx.reports.findUnique({where:{id:reportId},select:{status:true,form_data:true,audit_plan_id:true}});
+                const plan=report?await tx.audit_plans.findUnique({where:{id:report.audit_plan_id},select:{status:true}}):null;
+                let submitted=false;
+                try{submitted=Boolean(report?.form_data&&JSON.parse(report.form_data).workflow?.submitted_at);}catch{throw new BadRequestException('Không đọc được trạng thái báo cáo');}
+                if(!report||plan?.status!=='in_progress'||submitted||['approved','completed','technical_review_completed','ready_for_technical_review','stage1_completed'].includes(report.status??''))throw new ConflictException('Chỉ lưu tập ảnh vào báo cáo đang soạn');
+                const key={entity_type:'report',entity_id:reportId,document_type:REPORT_PHOTO_SET,file_kind:'attachment'};
+                const current=await tx.documentFile.findFirst({where:{...key,is_current:true},select:{id:true}});
+                if((current?.id??'none')!==expectedCurrent)throw new ConflictException('Tập ảnh đã thay đổi. Tải lại hồ sơ trước khi lưu.');
+                const latest=await tx.documentFile.aggregate({where:key,_max:{version_no:true}});
+                await tx.documentFile.updateMany({where:{...key,is_current:true},data:{is_current:false}});
+                const record=await tx.documentFile.create({data:{...key,original_name:'F09-tap-anh-nhap.zip',stored_name:promoted.storedName,file_url:`/uploads/documents/${promoted.storedName}`,mime_type:validated.mimeType,file_size:validated.fileSize,sha256:validated.sha256,version_no:(latest._max.version_no??0)+1,is_current:true,note:`Tập ảnh nháp · ${manifest.count} ảnh · SHA-256 ${manifest.sha256}`,uploaded_by:userId}});
+                await tx.audit_logs.create({data:{user_id:userId,action:'SAVE_F09_PHOTO_SET_DRAFT',entity_type:'report',entity_id:reportId,outcome:'SUCCESS',details_json:JSON.stringify({document_id:record.id,sha256:manifest.sha256,count:manifest.count,previous_id:current?.id??null})}});
+                return record;
+            },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+            return this.withDownloadUrl(record);
+        }catch(error){this.removePhysicalFile(promoted.absolutePath);throw error;}
     }
 
     async findByEntity(

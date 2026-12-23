@@ -235,7 +235,11 @@ export class CustomerPortalService {
 
         const review = this.normalize(reviewStatus);
         if (review === 'approved') return 'ACCEPTED';
-        if (review === 'returned') return 'REVISION_REQUIRED';
+        // RETURN on a review belongs to the coordinator. Only a customer-facing
+        // revision state reopens the customer's application.
+        if (this.normalize(status) === 'revision_required') return 'REVISION_REQUIRED';
+        if (['returned', 'draft'].includes(review) &&
+            ['draft', 'under_review', 'submitted'].includes(this.normalize(status))) return 'UNDER_REVIEW';
         if (review === 'submitted') return 'UNDER_REVIEW';
 
         const application = this.normalize(status);
@@ -1572,7 +1576,7 @@ export class CustomerPortalService {
                 project,
                 can_edit:
                     !project &&
-                    !['SUBMITTED', 'UNDER_REVIEW', 'ACCEPTED', 'IN_CERTIFICATION']
+                    ['DRAFT', 'REVISION_REQUIRED']
                         .includes(
                             this.customerApplicationStatus(
                                 item.status,
@@ -1618,6 +1622,7 @@ export class CustomerPortalService {
         applicationId: string,
         dto: CustomerCertificationApplicationDto,
         actor: ResourceActor,
+        version: string | undefined,
     ) {
         const customerIds =
             await this.accessibleCustomerIds(actor);
@@ -1633,6 +1638,7 @@ export class CustomerPortalService {
                     id: true,
                     customer_id: true,
                     application_code: true,
+                    updated_at: true,
                     status: true,
                     certification_projects: {
                         select: {
@@ -1677,6 +1683,10 @@ export class CustomerPortalService {
             );
         }
 
+        if (version !== '"' + existing.updated_at.toISOString() + '"') {
+            throw new ConflictException('Đơn đã thay đổi. Vui lòng tải lại phiên bản mới nhất.');
+        }
+
         const requestedCustomerId =
             await this.resolveCustomerId(
                 actor,
@@ -1704,13 +1714,14 @@ export class CustomerPortalService {
                 existing.application_code,
             ),
             actorUserId,
-            { requireDeclaration: false },
+            { requireDeclaration: false, portalVersion: existing.updated_at },
         );
     }
 
     async submitApplication(
         applicationId: string,
         actor: ResourceActor,
+        version: string | undefined,
     ) {
         const customerIds =
             await this.accessibleCustomerIds(actor);
@@ -1726,6 +1737,7 @@ export class CustomerPortalService {
                 select: {
                     id: true,
                     application_code: true,
+                    updated_at: true,
                     standard_name: true,
                     certification_scope: true,
                     declaration_accepted: true,
@@ -1739,6 +1751,7 @@ export class CustomerPortalService {
                     application_reviews: {
                         select: {
                             workflow_status: true,
+                            returned_at: true,
                         },
                         orderBy: {
                             created_at: 'desc',
@@ -1777,62 +1790,69 @@ export class CustomerPortalService {
             );
         }
 
+        if (version !== '"' + application.updated_at.toISOString() + '"') {
+            throw new ConflictException('Đơn đã thay đổi. Vui lòng tải lại phiên bản mới nhất.');
+        }
+
         await this.applications.validateOperationalStandardSelection(
             application.standard_name,
         );
 
-        const updated =
-            await this.prisma.certification_applications.update({
+        const { updated, task } = await this.prisma.$transaction(async (tx) => {
+            const result = await tx.certification_applications.updateMany({
                 where: {
-                    id: application.id,
+                    id: application.id, status: application.status, updated_at: application.updated_at,
+                    customer_id: { in: customerIds }, declaration_accepted: true,
+                    application_reviews: { none: { workflow_status: { in: portalStatus === 'REVISION_REQUIRED'
+                        ? ['SUBMITTED', 'APPROVED'] : ['DRAFT', 'RETURNED', 'SUBMITTED', 'APPROVED'] } } },
+                    certification_projects: { none: {} },
                 },
-                data: {
-                    status: 'submitted',
-                },
-                select: {
-                    id: true,
-                    application_code: true,
-                    status: true,
-                    updated_at: true,
-                },
+                data: { status: 'submitted' },
             });
-
-        await this.workItems.openWorkItem({
-            sourceKey:
-                `customer-application:${application.id}:submitted`,
-            workType:
-                'CUSTOMER_APPLICATION_INTAKE',
-            actionCode:
-                WORK_ITEM_ACTIONS.APPLICATION_INTAKE,
-            title:
-                `Tiếp nhận đơn ${application.application_code}`,
-            description:
-                'Khách hàng đã gửi đơn đăng ký từ cổng khách hàng. Cần kiểm tra hồ sơ và phân công người xem xét.',
-            entityType:
-                'certification_application',
-            entityId:
-                application.id,
-            assignedRole:
-                'COORDINATOR',
-            priority:
-                'HIGH',
-            destinationPath:
-                `/applications/${application.id}`,
-            context: {
-                application_id:
+            if (result.count !== 1) {
+                throw new ConflictException('Đơn đã thay đổi. Vui lòng tải lại trước khi gửi.');
+            }
+            const updated = await tx.certification_applications.findUniqueOrThrow({
+                where: { id: application.id },
+                select: { id: true, application_code: true, status: true, updated_at: true },
+            });
+            const task = await this.workItems.openWorkItem({
+                sourceKey:
+                    portalStatus === 'REVISION_REQUIRED'
+                        ? `customer-application:${application.id}:revision:${(application.application_reviews[0]?.returned_at ?? application.updated_at).getTime()}`
+                        : `customer-application:${application.id}:submitted`,
+                workType:
+                    'CUSTOMER_APPLICATION_INTAKE',
+                actionCode:
+                    WORK_ITEM_ACTIONS.APPLICATION_INTAKE,
+                title:
+                    `Tiếp nhận đơn ${application.application_code}`,
+                description:
+                    'Khách hàng đã gửi đơn đăng ký từ cổng khách hàng. Cần kiểm tra hồ sơ và phân công người xem xét.',
+                entityType:
+                    'certification_application',
+                entityId:
                     application.id,
-                application_code:
-                    application.application_code,
-                source:
-                    'CUSTOMER_PORTAL',
-            },
-        });
+                assignedRole:
+                    'COORDINATOR',
+                priority:
+                    'HIGH',
+                destinationPath:
+                    `/applications/${application.id}`,
+                context: {
+                    application_id:
+                        application.id,
+                    application_code:
+                        application.application_code,
+                    source:
+                        'CUSTOMER_PORTAL',
+                },
+            }, tx);
 
-        return {
-            ...updated,
-            portal_status:
-                'SUBMITTED',
-        };
+            return { updated, task };
+        });
+        await this.workItems.notifyCommittedAssignment(task);
+        return { ...updated, portal_status: 'SUBMITTED' };
     }
 
     async getSchedule(actor: ResourceActor) {

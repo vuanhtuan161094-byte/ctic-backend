@@ -1,5 +1,7 @@
+import type { Prisma } from '@prisma/client';
 import {
     BadRequestException,
+    ConflictException,
     Injectable,
     NotFoundException,
 } from '@nestjs/common';
@@ -382,12 +384,12 @@ export class MandayCalculationsService {
         };
     }
 
-    private async generateCalculationCode(): Promise<string> {
+    private async generateCalculationCode(db: Prisma.TransactionClient = this.prisma): Promise<string> {
         const year = new Date().getFullYear();
         const prefix = `MC-${year}-`;
 
         const latestCalculation =
-            await this.prisma.manday_calculations.findFirst({
+            await db.manday_calculations.findFirst({
                 where: {
                     calculation_code: {
                         startsWith: prefix,
@@ -546,161 +548,165 @@ export class MandayCalculationsService {
         projectId: string,
         calculatedBy?: string,
     ) {
-        const existing = await this.prisma.manday_calculations.findFirst({
-            where: { project_id: projectId },
-            orderBy: { version_no: 'desc' },
-            include: this.includeRelations,
-        });
+        return this.prisma.$transaction(async (tx) => {
+            const existing = await tx.manday_calculations.findFirst({
+                where: { project_id: projectId },
+                orderBy: { version_no: 'desc' },
+                include: this.includeRelations,
+            });
 
-        if (existing) {
-            return {
-                created: false,
-                message: 'Hồ sơ đã có bản tính man-day.',
-                calculation: existing,
-            };
-        }
+            if (existing) {
+                return {
+                    created: false,
+                    message: 'Hồ sơ đã có bản tính man-day.',
+                    calculation: existing,
+                };
+            }
 
-        const project = await this.prisma.certification_projects.findUnique({
-            where: { id: projectId },
-            include: {
-                certification_applications: {
-                    include: {
-                        sites: { orderBy: { site_no: 'asc' } },
-                        application_reviews: {
-                            where: {
-                                workflow_status: 'APPROVED',
+            const project = await tx.certification_projects.findUnique({
+                where: { id: projectId },
+                include: {
+                    certification_applications: {
+                        include: {
+                            sites: { orderBy: { site_no: 'asc' } },
+                            application_reviews: {
+                                orderBy: { created_at: 'desc' },
+                                take: 1,
                             },
-                            orderBy: { created_at: 'desc' },
-                            take: 1,
                         },
                     },
                 },
-            },
-        });
-
-        if (!project) {
-            throw new NotFoundException('Không tìm thấy dự án chứng nhận');
-        }
-
-        const application = project.certification_applications;
-        const review = application.application_reviews[0];
-
-        if (!review) {
-            throw new BadRequestException(
-                'Hồ sơ chưa có bản xem xét đăng ký đã được đánh giá viên xác nhận.',
-            );
-        }
-
-        if (!['ACCEPTED', 'APPROVED'].includes((review.result ?? '').trim().toUpperCase())) {
-            throw new BadRequestException(
-                'Bản xem xét gần nhất không có kết quả chấp nhận nên không thể đồng bộ man-day.',
-            );
-        }
-
-        const baseMandays = this.decimalToNumber(review.base_mandays);
-        const finalMandays = this.decimalToNumber(review.final_mandays);
-        const sourceStage1Mandays = this.decimalToNumber(review.stage1_mandays);
-        const sourceStage2Mandays = this.decimalToNumber(review.stage2_mandays);
-        const effectivePersonnel = review.effective_personnel
-            ?? application.employee_count
-            ?? application.total_employee_count;
-
-        if (!baseMandays || !finalMandays || !effectivePersonnel) {
-            throw new BadRequestException(
-                'Bản xem xét chưa có đủ nhân sự hiệu dụng, MD cơ sở hoặc MD lần đầu để đồng bộ.',
-            );
-        }
-
-        const normalizedFinalMandays = this.roundToHalf(finalMandays);
-        const normalizedSplit = this.normalizeInitialStageSplit(
-            normalizedFinalMandays,
-            sourceStage1Mandays,
-            sourceStage2Mandays,
-        );
-        const stage1Mandays = normalizedSplit.stage1Mandays;
-        const stage2Mandays = normalizedSplit.stage2Mandays;
-
-        const adjustments = [
-            ...this.parseReviewAdjustments(review.increase_factors, 'increase'),
-            ...this.parseReviewAdjustments(review.reduction_factors, 'reduction'),
-        ];
-
-        const integrationReduction = Number(review.integration_reduction_percent ?? 0);
-        if (integrationReduction > 0) {
-            adjustments.push({
-                adjustment_type: 'ims_reduction',
-                factor_code: 'IMS_MD11',
-                percentage: integrationReduction,
-                reason: 'Giảm thời lượng đánh giá tích hợp đã được xác nhận trong bản xem xét đăng ký.',
             });
-        }
 
-        const calculationCode = await this.generateCalculationCode();
-        const now = new Date();
-        const standardType = this.compactStandardType(application.standard_name);
-        const totalSites = Math.max(
-            1,
-            application.site_count ?? application.sites.length ?? 1,
-        );
+            if (!project) {
+                throw new NotFoundException('Không tìm thấy dự án chứng nhận');
+            }
 
-        const calculation = await this.prisma.manday_calculations.create({
-            data: {
-                project_id: projectId,
-                calculation_code: calculationCode,
-                version_no: 1,
-                audit_type: 'initial',
-                standard_type: standardType,
-                effective_personnel: effectivePersonnel,
-                total_sites: totalSites,
-                sampled_sites: totalSites,
-                complexity_level: review.risk_level,
-                base_mandays: baseMandays,
-                stage1_mandays: stage1Mandays,
-                stage2_mandays: stage2Mandays,
-                onsite_mandays: normalizedFinalMandays,
-                offsite_mandays: 0,
-                increase_percent: Number(review.increase_percent ?? 0),
-                reduction_percent: Number(review.reduction_percent ?? 0),
-                ims_integration_percent: Number(review.ims_integration_percent ?? 0),
-                combined_audit_capability_percent: Number(review.combined_audit_capability_percent ?? 0),
-                ims_reduction_percent: integrationReduction,
-                final_mandays: normalizedFinalMandays,
-                calculation_basis: [
-                    `Đồng bộ từ bản xem xét đăng ký ${application.application_code}.`,
-                    `Tiêu chuẩn áp dụng: ${application.standard_name}.`,
-                    `Review ID: ${review.id}.`,
-                    Math.abs(normalizedFinalMandays - finalMandays) > 0.001
-                        ? `MD lần đầu được chuẩn hóa từ ${finalMandays} thành ${normalizedFinalMandays} MD theo bước 0,5 MD.`
-                        : null,
-                    normalizedSplit.normalized
-                        ? `Hệ thống đã chuẩn hóa phân bổ từ ${sourceStage1Mandays ?? '-'} / ${sourceStage2Mandays ?? '-'} thành Stage 1 = ${stage1Mandays} MD và Stage 2 = ${stage2Mandays} MD theo giới hạn tối thiểu.`
-                        : null,
-                    review.conclusion ? `Kết luận: ${review.conclusion}` : null,
-                ].filter(Boolean).join(' '),
-                status: 'approved',
-                calculated_by: calculatedBy ?? review.prepared_by_id ?? review.reviewer_id,
-                approved_by: review.checker_id ?? review.approver_id ?? calculatedBy,
-                calculated_at: review.created_at,
-                approved_at: review.approved_at ?? review.checked_at ?? now,
-                adjustments: adjustments.length
-                    ? {
-                        create: adjustments.map((adjustment) => ({
-                            adjustment_type: adjustment.adjustment_type,
-                            factor_code: adjustment.factor_code,
-                            percentage: adjustment.percentage,
-                            reason: adjustment.reason,
-                        })),
-                    }
-                    : undefined,
-            },
-            include: this.includeRelations,
+            const application = project.certification_applications;
+            const review = application.application_reviews[0];
+
+            if (!review || review.workflow_status !== 'APPROVED' || !review.approved_at) {
+                throw new BadRequestException(
+                    'Hồ sơ chưa có bản xem xét đăng ký đã được đánh giá viên xác nhận.',
+                );
+            }
+
+            if (!['ACCEPTED', 'APPROVED'].includes((review.result ?? '').trim().toUpperCase())) {
+                throw new BadRequestException(
+                    'Bản xem xét gần nhất không có kết quả chấp nhận nên không thể đồng bộ man-day.',
+                );
+            }
+
+            const baseMandays = this.decimalToNumber(review.base_mandays);
+            const finalMandays = this.decimalToNumber(review.final_mandays);
+            const sourceStage1Mandays = this.decimalToNumber(review.stage1_mandays);
+            const sourceStage2Mandays = this.decimalToNumber(review.stage2_mandays);
+            const effectivePersonnel = review.effective_personnel
+                ?? application.employee_count
+                ?? application.total_employee_count;
+
+            if (!baseMandays || !finalMandays || !effectivePersonnel) {
+                throw new BadRequestException(
+                    'Bản xem xét chưa có đủ nhân sự hiệu dụng, MD cơ sở hoặc MD lần đầu để đồng bộ.',
+                );
+            }
+
+            const normalizedFinalMandays = this.roundToHalf(finalMandays);
+            const normalizedSplit = this.normalizeInitialStageSplit(
+                normalizedFinalMandays,
+                sourceStage1Mandays,
+                sourceStage2Mandays,
+            );
+            const stage1Mandays = normalizedSplit.stage1Mandays;
+            const stage2Mandays = normalizedSplit.stage2Mandays;
+
+            if (Math.abs(normalizedFinalMandays - finalMandays) > 0.001 || normalizedSplit.normalized) {
+                throw new ConflictException(
+                    `Ngày công đã duyệt: ${finalMandays} (${sourceStage1Mandays ?? '—'} / ${sourceStage2Mandays ?? '—'}). ` +
+                    `Đề xuất: ${normalizedFinalMandays} (${stage1Mandays} / ${stage2Mandays}). ` +
+                    'Điều phối viên cần trình lại bản xem xét để người có thẩm quyền duyệt điều chỉnh.',
+                );
+            }
+            const adjustments = [
+                ...this.parseReviewAdjustments(review.increase_factors, 'increase'),
+                ...this.parseReviewAdjustments(review.reduction_factors, 'reduction'),
+            ];
+
+            const integrationReduction = Number(review.integration_reduction_percent ?? 0);
+            if (integrationReduction > 0) {
+                adjustments.push({
+                    adjustment_type: 'ims_reduction',
+                    factor_code: 'IMS_MD11',
+                    percentage: integrationReduction,
+                    reason: 'Giảm thời lượng đánh giá tích hợp đã được xác nhận trong bản xem xét đăng ký.',
+                });
+            }
+
+            const calculationCode = await this.generateCalculationCode(tx);
+            const standardType = this.compactStandardType(application.standard_name);
+            const totalSites = Math.max(
+                1,
+                application.site_count ?? application.sites.length ?? 1,
+            );
+
+            const calculation = await tx.manday_calculations.create({
+                data: {
+                    project_id: projectId,
+                    calculation_code: calculationCode,
+                    version_no: 1,
+                    audit_type: 'initial',
+                    standard_type: standardType,
+                    effective_personnel: effectivePersonnel,
+                    total_sites: totalSites,
+                    sampled_sites: totalSites,
+                    complexity_level: review.risk_level,
+                    base_mandays: baseMandays,
+                    stage1_mandays: stage1Mandays,
+                    stage2_mandays: stage2Mandays,
+                    onsite_mandays: normalizedFinalMandays,
+                    offsite_mandays: 0,
+                    increase_percent: Number(review.increase_percent ?? 0),
+                    reduction_percent: Number(review.reduction_percent ?? 0),
+                    ims_integration_percent: Number(review.ims_integration_percent ?? 0),
+                    combined_audit_capability_percent: Number(review.combined_audit_capability_percent ?? 0),
+                    ims_reduction_percent: integrationReduction,
+                    final_mandays: normalizedFinalMandays,
+                    calculation_basis: [
+                        `Đồng bộ từ bản xem xét đăng ký ${application.application_code}.`,
+                        `Tiêu chuẩn áp dụng: ${application.standard_name}.`,
+                        `Review ID: ${review.id}.`,
+                        review.conclusion ? `Kết luận: ${review.conclusion}` : null,
+                    ].filter(Boolean).join(' '),
+                    status: 'approved',
+                    calculated_by: calculatedBy ?? review.prepared_by_id ?? review.reviewer_id,
+                    approved_by: review.approver_id ?? review.reviewer_id ?? review.checker_id,
+                    calculated_at: review.created_at,
+                    approved_at: review.approved_at,
+                    adjustments: adjustments.length
+                        ? {
+                            create: adjustments.map((adjustment) => ({
+                                adjustment_type: adjustment.adjustment_type,
+                                factor_code: adjustment.factor_code,
+                                percentage: adjustment.percentage,
+                                reason: adjustment.reason,
+                            })),
+                        }
+                        : undefined,
+                },
+                include: this.includeRelations,
+            });
+
+            return {
+                created: true,
+                message: 'Đã đồng bộ bản tính man-day từ bản xem xét đăng ký.',
+                calculation,
+            };
+        }, { isolationLevel: 'Serializable' }).catch((error: unknown) => {
+            if (['P2034', 'P2002'].includes((error as { code?: string })?.code ?? '')) {
+                throw new ConflictException('Có thay đổi ngày công đồng thời. Vui lòng tải lại.');
+            }
+            throw error;
         });
-
-        return {
-            created: true,
-            message: 'Đã đồng bộ bản tính man-day từ bản xem xét đăng ký.',
-            calculation,
-        };
     }
 
     async findOne(id: string) {

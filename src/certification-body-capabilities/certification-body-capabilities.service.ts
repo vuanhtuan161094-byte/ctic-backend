@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import {
     BadRequestException,
     ConflictException,
@@ -374,6 +375,7 @@ export class CertificationBodyCapabilitiesService {
         standardName: string,
         scopes: IndustryScope[] | null,
         at = new Date(),
+        db: Prisma.TransactionClient = this.prisma,
     ): Promise<Omit<CapabilityEvaluation, 'review_id'>> {
         const programs = this.requestedPrograms(standardName.toUpperCase());
         const items: CapabilityEvaluationItem[] = [];
@@ -431,7 +433,7 @@ export class CertificationBodyCapabilitiesService {
 
         if (requiredPairs.size) {
             const pairs = [...requiredPairs.values()];
-            const capabilities = await this.prisma.certification_body_capabilities.findMany({
+            const capabilities = await db.certification_body_capabilities.findMany({
                 where: {
                     program_code: { in: [...new Set(pairs.map((pair) => pair.program.code))] },
                     iaf_scope: { iaf_code: { in: [...new Set(pairs.map((pair) => pair.iafCode))] } },
@@ -498,8 +500,8 @@ export class CertificationBodyCapabilitiesService {
         return { evaluated_at: at, overall_result: overall, items };
     }
 
-    async evaluateReview(reviewId: string, at = new Date()): Promise<CapabilityEvaluation> {
-        const review = await this.prisma.application_reviews.findUnique({
+    async evaluateReview(reviewId: string, at = new Date(), db: Prisma.TransactionClient = this.prisma): Promise<CapabilityEvaluation> {
+        const review = await db.application_reviews.findUnique({
             where: { id: reviewId },
             include: {
                 certification_applications: { select: { standard_name: true } },
@@ -511,7 +513,7 @@ export class CertificationBodyCapabilitiesService {
             ...await this.evaluateSelection(
                 review.certification_applications.standard_name,
                 this.parseScopes(review.industry_scopes_json),
-                at,
+                at, db,
             ),
         };
     }

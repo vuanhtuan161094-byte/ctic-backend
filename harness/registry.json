@@ -1,0 +1,500 @@
+{
+  "version": 3,
+  "branch": "feature/ctic-recommendation-ux",
+  "limits": {
+    "maxActive": 8,
+    "maxSkillChars": 1800,
+    "maxContextChars": 12000
+  },
+  "sources": [
+    {
+      "id": "taste",
+      "repo": "Leonxlnx/taste-skill",
+      "sha": "bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb",
+      "license": "MIT",
+      "decision": "ADAPT",
+      "implementation": "Original CTIC guidance; no upstream scripts or dependencies installed; source license metadata checked, full script audit deferred.",
+      "reviewedPath": "skills/taste-skill/SKILL.md",
+      "keywords": [
+        "ui",
+        "design",
+        "dashboard",
+        "taste"
+      ],
+      "review": "MIT; inspected SKILL.md; hooks execute Node gate and style scripts, do not import hooks or external assets.",
+      "admission": "NO_EXECUTION",
+      "reviewLevel": "PINNED_TREE_AND_SELECTED_TEXT",
+      "reviewDate": "2026-12-18"
+    },
+    {
+      "id": "unslop-ui",
+      "repo": "heydamir/unslop",
+      "sha": "896748a3220f50b16070b065941d9abba9e9b4f3",
+      "license": "CC-BY-4.0",
+      "decision": "ADAPT",
+      "implementation": "Original CTIC guidance; no upstream scripts or dependencies installed; source license metadata checked, full script audit deferred.",
+      "reviewedPath": "skills/unslop/SKILL.md",
+      "keywords": [
+        "ui",
+        "ux",
+        "unslop",
+        "dashboard"
+      ],
+      "review": "CC-BY-4.0; attribution required if adapting protected material; snapshot script can fetch web pages. Reference original with credit; no script or text copied.",
+      "admission": "NO_EXECUTION",
+      "reviewLevel": "PINNED_TREE_AND_SELECTED_TEXT",
+      "reviewDate": "2026-12-18"
+    },
+    {
+      "id": "unslop-copy",
+      "repo": "nattergabriel/unslop",
+      "sha": "d3af98136e7d48dbaf0e14b69bd966f06c8f07c1",
+      "license": "MIT",
+      "decision": "ADAPT",
+      "implementation": "Original CTIC guidance; no upstream scripts or dependencies installed; source license metadata checked, full script audit deferred.",
+      "reviewedPath": "skills/unslop/SKILL.md",
+      "keywords": [
+        "copy",
+        "writing",
+        "unslop",
+        "ui"
+      ],
+      "review": "MIT metadata; references loaded by surface, no executable files in inspected tree. Use targeted copy review.",
+      "admission": "NO_EXECUTION",
+      "reviewLevel": "PINNED_TREE_AND_SELECTED_TEXT",
+      "reviewDate": "2026-12-18"
+    },
+    {
+      "id": "superpowers",
+      "repo": "obra/superpowers",
+      "sha": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "license": "MIT",
+      "decision": "ADAPT",
+      "implementation": "Original CTIC guidance; no upstream scripts or dependencies installed; source license metadata checked, full script audit deferred.",
+      "reviewedPath": "skills/systematic-debugging/SKILL.md",
+      "keywords": [
+        "debug",
+        "bug",
+        "test",
+        "root cause"
+      ],
+      "review": "MIT; inspected systematic debugging, root cause before patch. Do not adopt full orchestration or command examples.",
+      "admission": "NO_EXECUTION",
+      "reviewLevel": "PINNED_TREE_AND_SELECTED_TEXT",
+      "reviewDate": "2026-12-18"
+    },
+    {
+      "id": "anthropic",
+      "repo": "anthropics/skills",
+      "sha": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "license": "per-skill review required",
+      "decision": "REFERENCE",
+      "implementation": "Original CTIC guidance; no upstream scripts or dependencies installed; source license metadata checked, full script audit deferred.",
+      "reviewedPath": "skills/frontend-design/SKILL.md",
+      "keywords": [
+        "frontend",
+        "ui",
+        "design",
+        "document"
+      ],
+      "review": "Frontend-design declares separate LICENSE.txt; individual license review needed before copying. Reference only.",
+      "admission": "NO_EXECUTION",
+      "reviewLevel": "PINNED_TREE_AND_SELECTED_TEXT",
+      "reviewDate": "2026-12-18"
+    },
+    {
+      "id": "vercel-agent",
+      "repo": "vercel-labs/agent-skills",
+      "sha": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "license": "per-skill review required",
+      "decision": "REFERENCE",
+      "implementation": "Original CTIC guidance; no upstream scripts or dependencies installed; source license metadata checked, full script audit deferred.",
+      "reviewedPath": "skills/web-design-guidelines/SKILL.md",
+      "keywords": [
+        "react",
+        "accessibility",
+        "frontend",
+        "performance"
+      ],
+      "review": "Bundled pinned guidelines; update instructions use curl; do not execute. Per-skill license review needed.",
+      "admission": "NO_EXECUTION",
+      "reviewLevel": "PINNED_TREE_AND_SELECTED_TEXT",
+      "reviewDate": "2026-12-18"
+    },
+    {
+      "id": "spec",
+      "repo": "agentskills/agentskills",
+      "sha": "83021e2be457a9b6679148719c1f6074f0ad975e",
+      "license": "Apache-2.0",
+      "decision": "ADAPT",
+      "implementation": "Original CTIC guidance; no upstream scripts or dependencies installed; source license metadata checked, full script audit deferred.",
+      "reviewedPath": "README.md",
+      "keywords": [
+        "skills",
+        "context",
+        "progressive disclosure",
+        "harness"
+      ],
+      "review": "Apache-2.0 metadata; metadata -> instructions -> references. No external code needed.",
+      "admission": "NO_EXECUTION",
+      "reviewLevel": "PINNED_TREE_AND_SELECTED_TEXT",
+      "reviewDate": "2026-12-18"
+    },
+    {
+      "id": "discovery",
+      "repo": "vercel-labs/skills",
+      "sha": "97dc068369c333513f644050f39315cb745d73d4",
+      "license": "MIT",
+      "decision": "REFERENCE",
+      "implementation": "Original CTIC guidance; no upstream scripts or dependencies installed; source license metadata checked, full script audit deferred.",
+      "reviewedPath": "skills/find-skills/SKILL.md",
+      "keywords": [
+        "discovery",
+        "find skills",
+        "skill search"
+      ],
+      "review": "MIT; CLI uses npx/install and network. No remote install; manually review and pin candidates.",
+      "admission": "NO_EXECUTION",
+      "reviewLevel": "PINNED_TREE_AND_SELECTED_TEXT",
+      "reviewDate": "2026-12-18"
+    },
+    {
+      "id": "walkinglabs",
+      "repo": "walkinglabs/learn-harness-engineering",
+      "sha": "fe2c4ebd2010aa877b504e141437729296c934e8",
+      "license": "MIT",
+      "decision": "REFERENCE",
+      "implementation": "Original CTIC guidance; no upstream scripts or dependencies installed; source license metadata checked, full script audit deferred.",
+      "reviewedPath": "skills/harness-creator/SKILL.md",
+      "keywords": [
+        "harness",
+        "context",
+        "checkpoint",
+        "recovery"
+      ],
+      "review": "MIT; creation script can modify target repository; reuse principles, not generator. Avoid parallel Harness.",
+      "admission": "NO_EXECUTION",
+      "reviewLevel": "PINNED_TREE_AND_SELECTED_TEXT",
+      "reviewDate": "2026-12-18"
+    }
+  ],
+  "skills": [
+    {
+      "id": "context-recovery",
+      "description": "Recover paired HEADs and current checkpoint",
+      "keywords": [
+        "resume",
+        "continue",
+        "checkpoint",
+        "khoi phuc",
+        "tiep tuc",
+        "harness",
+        "context"
+      ],
+      "requires": [],
+      "priority": 100,
+      "scope": "core",
+      "path": ".agents/skills/context-recovery/SKILL.md",
+      "sources": [
+        "spec",
+        "discovery",
+        "walkinglabs"
+      ]
+    },
+    {
+      "id": "verification",
+      "description": "Verify actual changes before completion",
+      "keywords": [
+        "test",
+        "verify",
+        "acceptance",
+        "nghiem thu",
+        "kiem thu",
+        "regression",
+        "ci"
+      ],
+      "requires": [],
+      "priority": 90,
+      "scope": "core",
+      "path": ".agents/skills/verification/SKILL.md"
+    },
+    {
+      "id": "systematic-debugging",
+      "description": "Diagnose reproducible faults before changes",
+      "keywords": [
+        "bug",
+        "fix",
+        "error",
+        "loi",
+        "debug",
+        "failure",
+        "sua"
+      ],
+      "requires": [
+        "verification"
+      ],
+      "priority": 80,
+      "scope": "engineering",
+      "path": ".agents/skills/systematic-debugging/SKILL.md",
+      "sources": [
+        "superpowers"
+      ]
+    },
+    {
+      "id": "enterprise-ui",
+      "description": "Assurance composition, typography and anti-slop",
+      "keywords": [
+        "ui",
+        "ux",
+        "dashboard",
+        "design",
+        "giao dien",
+        "table",
+        "form",
+        "typography",
+        "accessibility",
+        "taste",
+        "unslop",
+        "frontend design",
+        "assurance",
+        "beauty first",
+        "anti slop"
+      ],
+      "requires": [
+        "verification"
+      ],
+      "priority": 75,
+      "scope": "engineering",
+      "path": ".agents/skills/enterprise-ui/SKILL.md",
+      "sources": [
+        "taste",
+        "unslop-ui",
+        "unslop-copy",
+        "anthropic"
+      ]
+    },
+    {
+      "id": "database-migration",
+      "description": "Disposable SQL and migration integrity",
+      "keywords": [
+        "sql",
+        "database",
+        "migration",
+        "schema",
+        "query",
+        "clean install",
+        "co so du lieu"
+      ],
+      "requires": [
+        "verification"
+      ],
+      "priority": 85,
+      "scope": "engineering",
+      "path": ".agents/skills/database-migration/SKILL.md"
+    },
+    {
+      "id": "security-rbac",
+      "description": "Authorization, isolation and sensitive data review",
+      "keywords": [
+        "rbac",
+        "security",
+        "permission",
+        "authorization",
+        "phan quyen",
+        "bao mat",
+        "conflict of interest"
+      ],
+      "requires": [
+        "verification"
+      ],
+      "priority": 85,
+      "scope": "engineering",
+      "path": ".agents/skills/security-rbac/SKILL.md"
+    },
+    {
+      "id": "p08",
+      "description": "Personnel and competence domain",
+      "keywords": [
+        "p08",
+        "p 08",
+        "personnel",
+        "competence",
+        "expert",
+        "nhan su",
+        "nang luc",
+        "dao tao",
+        "witness",
+        "ghg competence"
+      ],
+      "requires": [
+        "verification"
+      ],
+      "priority": 80,
+      "scope": "domain",
+      "path": ".agents/skills/p08/SKILL.md"
+    },
+    {
+      "id": "p09",
+      "description": "Management system certification domain",
+      "keywords": [
+        "p09",
+        "p 09",
+        "certification",
+        "stage 1",
+        "stage 2",
+        "cap",
+        "certificate",
+        "chung nhan",
+        "tham xet"
+      ],
+      "requires": [
+        "verification"
+      ],
+      "priority": 80,
+      "scope": "domain",
+      "path": ".agents/skills/p09/SKILL.md"
+    },
+    {
+      "id": "p10-knowledge",
+      "description": "Product certification knowledge only",
+      "keywords": [
+        "p10",
+        "p 10",
+        "product certification",
+        "chung nhan san pham"
+      ],
+      "requires": [
+        "document-traceability"
+      ],
+      "priority": 80,
+      "scope": "knowledge-only",
+      "path": ".agents/skills/p10-knowledge/SKILL.md"
+    },
+    {
+      "id": "p11-knowledge",
+      "description": "Sampling and sample management knowledge only",
+      "keywords": [
+        "p11",
+        "p 11",
+        "sampling",
+        "sample management",
+        "lay mau",
+        "quan ly mau",
+        "seal label"
+      ],
+      "requires": [
+        "document-traceability"
+      ],
+      "priority": 80,
+      "scope": "knowledge-only",
+      "path": ".agents/skills/p11-knowledge/SKILL.md"
+    },
+    {
+      "id": "p13-knowledge",
+      "description": "Verification and validation knowledge only",
+      "keywords": [
+        "p13",
+        "p 13",
+        "ghg verification",
+        "verification opinion",
+        "project verification",
+        "project validation",
+        "tham tra khi nha kinh",
+        "tham dinh du an"
+      ],
+      "requires": [
+        "document-traceability"
+      ],
+      "priority": 80,
+      "scope": "knowledge-only",
+      "path": ".agents/skills/p13-knowledge/SKILL.md"
+    },
+    {
+      "id": "document-traceability",
+      "description": "Trace controlled document to business rule and evidence",
+      "keywords": [
+        "document",
+        "form",
+        "template",
+        "traceability",
+        "bieu mau",
+        "tai lieu",
+        "quy trinh"
+      ],
+      "requires": [],
+      "priority": 65,
+      "scope": "domain",
+      "path": ".agents/skills/document-traceability/SKILL.md"
+    },
+    {
+      "id": "interaction-design",
+      "description": "Desktop-first accessible contextual interaction",
+      "keywords": [
+        "interaction design",
+        "tooltip",
+        "tooltips",
+        "command palette",
+        "keyboard",
+        "micro interaction",
+        "progressive disclosure",
+        "iconography",
+        "responsive",
+        "contextual navigation",
+        "tuong tac",
+        "desktop first",
+        "enterprise motion",
+        "motion design",
+        "microinteraction",
+        "reduced motion",
+        "interaction feedback"
+      ],
+      "requires": [
+        "enterprise-ui"
+      ],
+      "priority": 74,
+      "scope": "engineering",
+      "path": ".agents/skills/interaction-design/SKILL.md",
+      "sources": [
+        "vercel-agent",
+        "taste"
+      ]
+    },
+    {
+      "id": "visual-acceptance",
+      "description": "Exact-SHA desktop visual evidence and owner gate",
+      "keywords": [
+        "visual acceptance",
+        "visual lock",
+        "design lock",
+        "golden screen",
+        "runtime screenshot",
+        "desktop screenshot",
+        "anh runtime",
+        "nghiem thu my thuat",
+        "visual review"
+      ],
+      "requires": [
+        "enterprise-ui"
+      ],
+      "priority": 76,
+      "scope": "engineering",
+      "path": ".agents/skills/visual-acceptance/SKILL.md",
+      "sources": [
+        "taste",
+        "unslop-ui",
+        "vercel-agent"
+      ]
+    }
+  ],
+  "conflicts": [
+    {
+      "ifScope": "knowledge-only",
+      "intent": "implementation",
+      "reason": "P.10/P.11/P.13 knowledge only; implementation requires new owner authorization."
+    }
+  ],
+  "repositories": {
+    "backend": "vuanhtuan161094-byte/ctic-backend",
+    "frontend": "vuanhtuan161094-byte/ctic-frontend"
+  }
+}

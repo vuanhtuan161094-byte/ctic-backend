@@ -1,0 +1,160 @@
+{
+  "version": 2,
+  "methods": [
+    {
+      "id": "exact-sha-evidence",
+      "state": "PROVEN",
+      "skills": [
+        "verification",
+        "context-recovery"
+      ],
+      "rule": "Use existing exact-SHA CI first; separate automated, SQL and manual UAT evidence.",
+      "evidence": [
+        "https://github.com/vuanhtuan161094-byte/ctic-backend/actions/runs/50192889089",
+        "https://github.com/vuanhtuan161094-byte/ctic-frontend/actions/runs/50192910796"
+      ],
+      "limit": "Quality only; no new SQL or manual UAT proven."
+    },
+    {
+      "id": "focused-root-cause",
+      "state": "PROVEN",
+      "skills": [
+        "systematic-debugging",
+        "p08"
+      ],
+      "rule": "Reproduce an isolated fault before patch; run focused regression in existing Quality gate.",
+      "evidence": [
+        "https://github.com/vuanhtuan161094-byte/ctic-backend/actions/runs/50192889089"
+      ],
+      "limit": "Harness tests previously verified; application fixes need their own evidence."
+    },
+    {
+      "id": "restore-old-sql",
+      "state": "REJECTED",
+      "skills": [
+        "database-migration",
+        "p08",
+        "p09"
+      ],
+      "rule": "Never restore old synthetic SQL; use isolated fresh test database.",
+      "evidence": [
+        "owner mandate; MASTER_HANDOVER_CODEX_CLOUD.md"
+      ],
+      "limit": "No override inside Harness."
+    },
+    {
+      "id": "mock-as-live",
+      "state": "REJECTED",
+      "skills": [
+        "enterprise-ui",
+        "verification",
+        "p09"
+      ],
+      "rule": "Mock browser evidence is not live SQL or owner UAT.",
+      "evidence": [
+        "owner D06; AGENTS.md"
+      ],
+      "limit": "Mock tests remain valid within their scope."
+    },
+    {
+      "id": "fake-approval",
+      "state": "REJECTED",
+      "skills": [
+        "p08",
+        "p09",
+        "security-rbac"
+      ],
+      "rule": "No fabricated competence, decision, certificate or edition authority.",
+      "evidence": [
+        "owner D01–D08; AGENTS.md"
+      ],
+      "limit": "Only isolated test fixtures with explicit identity."
+    },
+    {
+      "id": "install-unreviewed-skill",
+      "state": "REJECTED",
+      "skills": [
+        "context-recovery"
+      ],
+      "rule": "Do not execute unreviewed upstream hooks, scripts, npx or installers.",
+      "evidence": [
+        "owner skill selection policy"
+      ],
+      "limit": "Explicit separate admission required before any adoption."
+    },
+    {
+      "id": "functional-pass-as-visual-acceptance",
+      "state": "REJECTED",
+      "skills": [
+        "enterprise-ui",
+        "verification"
+      ],
+      "rule": "Never equate functional CI or small layout patches with premium visual acceptance. Use an owner-reviewed golden runtime screen before roll-out.",
+      "evidence": [
+        "Owner feedback 2026-12-18: generic UI remains slop; Work queue 1366x768 artifact 17194436261"
+      ],
+      "limit": "Functional tests still required; do not reject useful cards in every context."
+    },
+    {
+      "id": "viewport-measured-inspector",
+      "state": "PROVEN",
+      "skills": [
+        "interaction-design",
+        "visual-acceptance"
+      ],
+      "rule": "Measure actual desk origin; independent scroll, visible footer and keyboard selection.",
+      "evidence": [
+        "https://github.com/vuanhtuan161094-byte/ctic-frontend/actions/runs/50280668928"
+      ],
+      "limit": "Fixture only."
+    },
+    {
+      "id": "one-authorized-palette",
+      "state": "PROVEN",
+      "skills": [
+        "interaction-design"
+      ],
+      "rule": "Reuse authorized global search and exact record navigation.",
+      "evidence": [
+        "https://github.com/vuanhtuan161094-byte/ctic-frontend/actions/runs/50302230295"
+      ],
+      "limit": "Fixture only."
+    },
+    {
+      "id": "guessed-fixed-viewport",
+      "state": "REJECTED",
+      "skills": [
+        "interaction-design"
+      ],
+      "rule": "Avoid fixed guessed header subtraction: clipped action.",
+      "evidence": [
+        "https://github.com/vuanhtuan161094-byte/ctic-frontend/actions/runs/50277483510"
+      ],
+      "limit": "Natural scroll valid."
+    },
+    {
+      "id": "duplicate-global-palette",
+      "state": "REJECTED",
+      "skills": [
+        "interaction-design"
+      ],
+      "rule": "Do not duplicate shell search in heading.",
+      "evidence": [
+        "Owner reset bc3b4a79"
+      ],
+      "limit": "Local filter separate."
+    },
+    {
+      "id": "unsafe-translation-key-cast",
+      "state": "REJECTED",
+      "skills": [
+        "systematic-debugging"
+      ],
+      "rule": "Reuse displayLabel; never cast finite t() keys to silence TS.",
+      "evidence": [
+        "https://github.com/vuanhtuan161094-byte/ctic-frontend/actions/runs/50307949950"
+      ],
+      "limit": "Preserve names and wire values."
+    }
+  ]
+}

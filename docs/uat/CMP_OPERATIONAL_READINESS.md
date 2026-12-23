@@ -17,8 +17,11 @@ After owner approval, use existing CMP_MASTER_DATA Plan/Preview/Review and the a
 4. Do not publish real customer/certificate data, or promote to production, until owner approvals and local evidence exist.
 
 ## Automated operational SQL evidence
-A new independent two-job matrix executes the ten existing P.08/P.09 service/API SQL suites against two fresh disposable databases, with explicit isolated storage and random CI-only credentials. This is not manual role-driven UAT, real owner-approved source, a proof of runtime least privilege (tests use migration identity), or production authorization. The R10.2 handover remains pinned to the prior accepted runtime until the new pair is independently validated.
+Two independent CI jobs each require 21 P.08/P.09 SQL suites with zero pending tests. Each creates a fresh CTIC_Certification_P09_test container and private storage. Schema creation uses a migration login. Service tests use a separate runtime login with data reader, data writer and view definition grants. Job 1 also exercises the paired browser build. Job 2 checks a rolled-back synthetic workload before Jest. Timings describe batches of 200 page reads, with no SLA implied. The SQL fixtures cover selected states and automated transitions. Manual role-driven UAT, review of the rendered evidence and release authorization remain separate gates.
 
 The UNSD original correspondence includes section, division, group and class rows; preserve all 996 valid pairs and partial flags, not just level 4. A separate public-source job attempts actual original-byte downloads and candidate export without any private CTIC data. It fails closed if source availability/format/validation fails; no incomplete artifact is promoted. A successful download is not owner approval.
 
 First independent SQL runs: 24/34 in each, five suites failed. Investigation: outdated test fixtures bypassed new SUBMIT and P09 independent restoration requirements, missing physical OOXML source and storage layout, missing isolated import actor. Tests updated to exercise current guarded workflow; no product approval guard relaxed. No PASS asserted until repeat runs complete.
+
+## Current owner readiness coordination
+See [TOTAL BUSINESS READINESS 2026-12-22](CMP_TOTAL_BUSINESS_READINESS_20261222.md). Historical SQL and install baselines remain separate from current candidate; no installer repin.

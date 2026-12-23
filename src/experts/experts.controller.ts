@@ -161,7 +161,7 @@ export class ExpertsController {
         enum: ['TEAM_LEADER', 'AUDITOR', 'TECHNICAL_EXPERT', 'WITNESS_EVALUATOR'],
     })
     recommendForPlan(
-        @Query('plan_id') planId: string,
+        @Query('plan_id', ParseUUIDPipe) planId: string,
         @Query('team_role') teamRole: string,
     ): Promise<unknown> {
         return this.expertsService.recommendForPlan(planId, teamRole);
@@ -303,6 +303,18 @@ export class ExpertsController {
         @Req() request: AuthenticatedRequest,
     ): Promise<unknown> {
         return this.expertsService.createTraining(id, dto, request.user.userId);
+    }
+
+    @Post(':id/trainings/:trainingId/complete')
+    @Roles('ADMIN')
+    @Permissions('experts.manage')
+    @ApiOperation({ summary: 'Ghi nhận hoàn thành đào tạo, chờ đánh giá hiệu quả' })
+    completeTraining(
+        @Param('id', ParseUUIDPipe) id: string,
+        @Param('trainingId', ParseUUIDPipe) trainingId: string,
+        @Req() request: AuthenticatedRequest,
+    ): Promise<unknown> {
+        return this.expertsService.completeTraining(id, trainingId, request.user.userId);
     }
 
     @Post(':id/trainings/:trainingId/evaluate')

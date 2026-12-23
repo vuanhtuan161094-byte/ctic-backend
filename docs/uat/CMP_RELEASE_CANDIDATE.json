@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "status": "TECHNICAL_RUNTIME_ACCEPTED_LOCAL_UAT_ONLY",
+  "branch": "feature/ctic-recommendation-ux",
+  "frontend_sha": "bc1eaa61d740355f307cb926c7638e3bf9a29fce",
+  "previous_backend_sha": "a5da6c31edb45214b12298f50c09db91ed3e4049",
+  "previous_frontend_sha": "3131f2e6470b35916ae5e28141868a9b84a4c0ec",
+  "scope": "local UAT candidate only",
+  "notes": "Eight exact push gates and paired receipts verified. Handover manifest repinned separately to accepted runtime SHAs; Windows handover validation and actual owner UAT remain separate. No production authorization.",
+  "backend_sha": "d05b2021d9689a1e56f907c4a672d96d14e39244"
+}

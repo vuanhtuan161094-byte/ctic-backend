@@ -44,6 +44,7 @@ interface NotificationDeliveryInput {
     destinationPath?: string | null;
     context?: Record<string, unknown> | null;
     channel?: NotificationChannel;
+    locale?: 'vi' | 'en' | 'zh-CN';
 }
 
 const DAY_MS =
@@ -118,8 +119,7 @@ export class NotificationEngineService {
                     },
                 });
 
-        return preference?.enabled ??
-            true;
+        return preference?.enabled ?? (channel === 'IN_APP');
     }
 
     async deliver(
@@ -136,6 +136,7 @@ export class NotificationEngineService {
             );
         let delivered = 0;
         let suppressed = 0;
+        let previews = 0;
 
         for (const userId of recipientIds) {
             if (
@@ -147,6 +148,37 @@ export class NotificationEngineService {
                 )
             ) {
                 suppressed++;
+                continue;
+            }
+
+            if (channel === 'EMAIL') {
+                // A dry run is never a delivery. Keep it address-free, do not copy private
+                // notification bodies or links and do not change a prior delivery record.
+                const current = await this.prisma.users.findFirst({
+                    where: { id: userId, status: 'active' }, select: { id: true },
+                });
+                if (!current) {
+                    suppressed++;
+                    continue;
+                }
+                const [title, message] = {
+                    vi: ['CTIC · Thông báo mới', 'Đăng nhập CTIC CMP để xem thông báo của bạn.'],
+                    en: ['CTIC · New notification', 'Sign in to CTIC CMP to view your notification.'],
+                    'zh-CN': ['CTIC · 新通知', '请登录 CTIC CMP 查看您的通知。'],
+                }[input.locale ?? 'vi'];
+                const key = { user_id: userId, source_key: input.sourceKey, channel };
+                const preview = await this.prisma.notifications.upsert({
+                    where: { user_id_source_key_channel: key },
+                    create: {
+                        ...key, notification_type: input.category.toLowerCase(),
+                        category: input.category, severity: input.severity,
+                        title, message, delivery_status: 'DRY_RUN', status: 'resolved',
+                    },
+                    update: {},
+                    select: { delivery_status: true },
+                });
+                if (preview.delivery_status === 'DRY_RUN') previews++;
+                else suppressed++;
                 continue;
             }
 
@@ -224,6 +256,7 @@ export class NotificationEngineService {
         return {
             delivered,
             suppressed,
+            ...(channel === 'EMAIL' ? { previews } : {}),
         };
     }
 

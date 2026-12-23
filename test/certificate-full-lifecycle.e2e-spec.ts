@@ -602,6 +602,11 @@ describeRealDatabase('Phase 1 certificate full lifecycle (isolated real database
         expect(await prisma.documentFile.count({ where: { entity_id: v1.id } }))
             .toBe(1);
 
+        for (const item of mainVersions) {
+            const image = await certificates.generateQrCode(item.verification_code);
+            expect(new URL(image.targetUrl).pathname).toContain('/public/certificates/' + item.verification_code);
+            expect(image.qrCode.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+        }
         const publicVersions = await Promise.all(
             mainVersions.map((item) =>
                 certificates.findPublicCertificate(item.verification_code),

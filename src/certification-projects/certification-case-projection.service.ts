@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { WORK_ITEM_ACTIONS } from '../work-items/work-item.constants';
+import { Injectable, BadRequestException } from '@nestjs/common';
 
 import { AuditTeamReadinessService } from '../audit-team-appointments/audit-team-readiness.service';
 import { countsTowardAuditMandays } from '../audit-team-appointments/integrated-manday-allocation.engine';
@@ -496,6 +497,7 @@ export class CertificationCaseProjectionService {
     const cycle = query.cycle
       ? (cycles.find((item) => item.dossier_key === query.cycle) ?? null)
       : null;
+    if (query.cycle && !cycle) throw new BadRequestException('Không tìm thấy chu kỳ trong hồ sơ.');
     const planIds = cycle?.plan_ids ?? [];
     const types = new Set(
       (query.types ?? []).map((type) => type.toUpperCase()),
@@ -541,7 +543,7 @@ export class CertificationCaseProjectionService {
               ...(cycle
                 ? {
                     OR: [
-                      { cycle_key: cycle.dossier_key },
+                      { cycle_key: cycle.dossier_key, audit_plan_id: null },
                       { audit_plan_id: { in: planIds } },
                     ],
                   }
@@ -818,8 +820,11 @@ export class CertificationCaseProjectionService {
         ...(cycle
           ? {
               OR: [
-                { cycle_key: cycle.dossier_key },
+                { cycle_key: cycle.dossier_key, audit_plan_id: null },
                 { audit_plan_id: { in: cycle.plan_ids } },
+                ...(cycle.next_action?.event_id ? [
+                  { audit_plan_id: null, audit_event_id: cycle.next_action.event_id },
+                ] : []),
               ],
             }
           : {}),
@@ -829,6 +834,8 @@ export class CertificationCaseProjectionService {
       select: {
         id: true,
         action_code: true,
+        entity_type: true,
+        entity_id: true,
         title: true,
         status: true,
         assigned_user_id: true,
@@ -895,19 +902,24 @@ export class CertificationCaseProjectionService {
               : null,
         });
       })
-      .map((item) => ({
+      .map((item) => {
+        const destination = this.destination(projectId, {
+          actionCode: item.action_code,
+          legacyPath: item.destination_path,
+          cycleKey: cycle?.dossier_key ?? item.cycle_key,
+          planId: item.audit_plan_id,
+          eventId: item.audit_event_id,
+        });
+        if (item.entity_type === 'audit_finding') destination.query.finding_id = item.entity_id;
+        if (item.entity_type === 'technical_review') destination.query.technical_review_id = item.entity_id;
+        return {
         code: item.action_code,
         label: item.title,
         work_item_id: item.id,
         due_at: item.due_at,
-        destination: this.destination(projectId, {
-          actionCode: item.action_code,
-          legacyPath: item.destination_path,
-          cycleKey: item.cycle_key,
-          planId: item.audit_plan_id,
-          eventId: item.audit_event_id,
-        }),
-      }));
+        destination,
+        };
+      });
   }
 
   private sla(
@@ -934,7 +946,7 @@ export class CertificationCaseProjectionService {
     };
   }
 
-  async getWorkspace(projectId: string, actor: CertificationCaseActor) {
+  async getWorkspace(projectId: string, actor: CertificationCaseActor, selectedKey?: string) {
     const [project, dossierValue, alerts] = await Promise.all([
       this.projects.findOne(projectId),
       this.projects.getDossier(projectId),
@@ -942,7 +954,9 @@ export class CertificationCaseProjectionService {
     ]);
     const dossier = dossierValue as DossierProjection;
     const cycles = dossier.dossiers ?? [];
-    const currentCycle =
+    const selected = selectedKey ? cycles.find(c => c.dossier_key === selectedKey) : null;
+    if (selectedKey && !selected) throw new BadRequestException('Không tìm thấy chu kỳ trong hồ sơ.');
+    const currentCycle = selected ??
       cycles.find(
         (cycle) => cycle.dossier_key === dossier.current_dossier_key,
       ) ??
@@ -967,34 +981,35 @@ export class CertificationCaseProjectionService {
           !['completed', 'not_applicable'].includes(normalize(item.status)),
       ) ?? null;
     const sourceAction = currentCycle?.next_action ?? null;
-    const allowedPrimary =
-      allowedActions.find((action) => {
-        const expected: Record<string, string> = {
-          UPDATE_INFORMATION: 'surveillance.change_review',
-          REVIEW_CHANGE: 'surveillance.change_review',
-          APPOINT_TEAM: 'audit_team.issue',
-          PLAN_AUDIT: 'audit_plan.prepare',
-          EXECUTE_AUDIT: 'audit.execute',
-          COMPLETE_NC_CAP: 'cap.review',
-          TECHNICAL_REVIEW: 'technical_review.perform',
-          MAKE_DECISION: 'certification_decision.issue',
-          ISSUE_CERTIFICATE: 'certificate.issue',
-        };
-        return action.code === expected[sourceAction?.code ?? ''];
-      }) ??
-      allowedActions[0] ??
-      null;
+    // A task for another stage is never authorization for this action.
+    const expected: Record<string, string> = {
+      UPDATE_INFORMATION: WORK_ITEM_ACTIONS.SURVEILLANCE_CHANGE_REVIEW,
+      REVIEW_CHANGE: WORK_ITEM_ACTIONS.SURVEILLANCE_CHANGE_REVIEW,
+      APPOINT_TEAM: WORK_ITEM_ACTIONS.AUDIT_TEAM_ISSUE,
+      PLAN_AUDIT: WORK_ITEM_ACTIONS.AUDIT_PLAN_PREPARE,
+      EXECUTE_AUDIT: WORK_ITEM_ACTIONS.AUDIT_EXECUTE,
+      COMPLETE_NC_CAP: WORK_ITEM_ACTIONS.CAP_REVIEW,
+      TECHNICAL_REVIEW: WORK_ITEM_ACTIONS.TECHNICAL_REVIEW,
+      MAKE_DECISION: WORK_ITEM_ACTIONS.CERTIFICATION_DECISION,
+      ISSUE_CERTIFICATE: WORK_ITEM_ACTIONS.CERTIFICATE_ISSUE,
+    };
+    const allowedPrimary = allowedActions.find(({code, destination: {query}}) =>
+      sourceAction && code === expected[sourceAction.code] &&
+      (!sourceAction.plan_id || query.audit_plan_id === sourceAction.plan_id ||
+        (!query.audit_plan_id && sourceAction.event_id && query.audit_event_id === sourceAction.event_id)) &&
+      (!sourceAction.event_id || !query.audit_event_id || query.audit_event_id === sourceAction.event_id)
+    ) ?? null;
     const nextAction = sourceAction
       ? {
           code: sourceAction.code,
           label: sourceAction.label,
           business_meaning:
-            'Điều hướng đến không gian nghiệp vụ tương thích; không tự cấp quyền thao tác.',
+            sourceAction.responsible_label ?? sourceAction.label,
           authorized: Boolean(allowedPrimary),
           disabled_reason: allowedPrimary
             ? null
-            : 'Tài khoản hiện tại không có công việc được phân công và được máy chủ cho phép.',
-          destination: this.destination(projectId, {
+            : 'Chưa có phân công phù hợp cho tài khoản này.',
+          destination: allowedPrimary?.destination ?? this.destination(projectId, {
             actionCode: sourceAction.code,
             legacyPath: this.legacyPath(
               projectId,
@@ -1096,7 +1111,7 @@ export class CertificationCaseProjectionService {
         : null,
       responsibility: allowedPrimary
         ? {
-            label: allowedPrimary.label,
+            label: sourceAction?.responsible_label ?? allowedPrimary.label,
             action_code: allowedPrimary.code,
             work_item_id: allowedPrimary.work_item_id,
           }

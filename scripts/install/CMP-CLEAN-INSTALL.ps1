@@ -57,7 +57,8 @@ if($confirm -cne 'CREATE_NEW_LOCAL_P09_TEST_ONLY'){throw 'Cancelled.'}
 foreach($dir in @($root,$env:CMP_R9_FRONTEND_REPO)){
  Push-Location $dir
  try{
-  if((& git rev-parse --abbrev-ref HEAD) -ne 'feature/ux-fix-batch01'){throw 'Use existing feature branch.'}
+  $checkoutBranch=& git rev-parse --abbrev-ref HEAD
+  if($LASTEXITCODE -ne 0 -or $checkoutBranch -cnotin @('feature/ux-fix-batch01','feature/ctic-recommendation-ux')){throw 'Use an approved existing feature branch.'}
   if((& git status --porcelain --untracked-files=no)){throw 'Tracked changes detected.'}
   foreach($name in @('.env','.env.local','.env.development','.env.development.local','.env.production','.env.production.local','.env.migration')){if(Test-Path $name){throw 'Existing environment file detected. Use a separate clean checkout.'}}
   & npm.cmd ci;if($LASTEXITCODE -ne 0){throw 'npm ci failed.'}

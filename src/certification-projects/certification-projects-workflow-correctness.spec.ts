@@ -4,6 +4,15 @@ import {
 } from './certification-projects.service';
 
 describe('certification project workflow correctness', () => {
+    it('keeps the second stage plan and event on downstream decisions', () => {
+        const next = deriveDossierNextAction([
+            {document_key:'stage1_audit_plan',status:'completed',entity_id:'p1',action_event_id:'e1'},
+            {document_key:'stage2_audit_plan',status:'completed',entity_id:'p2',action_event_id:'e2'},
+            {document_key:'technical_review_report',status:'pending'},
+        ], 'e1','p1');
+        expect(next).toMatchObject({code:'TECHNICAL_REVIEW',plan_id:'p2',event_id:'e2'});
+    });
+
     it('derives one actionable next step from the first pending business control', () => {
         const action = deriveDossierNextAction([
             { document_key: 'surveillance_information_update', status: 'completed' },

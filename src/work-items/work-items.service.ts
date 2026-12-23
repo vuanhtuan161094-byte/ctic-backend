@@ -259,23 +259,18 @@ export class WorkItemsService {
                 data,
         });
 
-        if (
-            !transaction &&
-            this.notifications
-        ) {
-            try {
-                await this.notifications
-                    .notifyWorkAssigned(
-                        item,
-                    );
-            } catch (error) {
-                this.logger.warn(
-                    `Work item ${item.id} opened but assignment notification will be retried by reconciliation: ${error instanceof Error ? error.message : String(error)}`,
-                );
-            }
-        }
-
+        if (!transaction) await this.notifyCommittedAssignment(item);
         return item;
+    }
+
+    // Call only after a successful commit. Reconciliation can retry delivery.
+    async notifyCommittedAssignment(item: import('@prisma/client').work_items) {
+        if (!this.notifications) return;
+        try {
+            await this.notifications.notifyWorkAssigned(item);
+        } catch {
+            this.logger.warn(`Work item ${item.id} assignment notification pending reconciliation`);
+        }
     }
 
     async completeWorkItem(

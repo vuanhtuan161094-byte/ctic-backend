@@ -7,7 +7,7 @@ const {createRequire}=require('node:module');
 const {storageTree}=require('./cmp-storage-snapshot.cjs');
 const ROOT=path.resolve(__dirname,'../..');
 const DB='CTIC_Certification_P09_test';
-const BRANCH='feature/ux-fix-batch01';
+const BRANCHES=new Set(['feature/ux-fix-batch01','feature/ctic-recommendation-ux']);
 const CONFIRM='CREATE_NEW_LOCAL_P09_TEST_ONLY';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const pw=()=>crypto.randomBytes(24).toString('hex')+'Aa1!';
@@ -33,7 +33,7 @@ function checkout(dir,expected){
  if(expected&&head!==expected)fail('Checkout SHA differs from installed release');
  // The source checkout must be the existing feature branch or a pinned detached CI checkout.
  const branch=git(dir,['rev-parse','--abbrev-ref','HEAD']);
- if(branch!==BRANCH&&!(branch==='HEAD'&&process.env.GITHUB_ACTIONS==='true'))fail('Use existing feature/ux-fix-batch01 branch');
+ if(!BRANCHES.has(branch)&&!(branch==='HEAD'&&process.env.GITHUB_ACTIONS==='true'))fail('Use an approved existing feature branch');
  for(const name of ['.env','.env.local','.env.development','.env.development.local','.env.production','.env.production.local','.env.migration']){
   if(fs.existsSync(path.join(dir,name)))fail('Existing local environment file detected; use a separate clean checkout, do not overwrite it');
  }

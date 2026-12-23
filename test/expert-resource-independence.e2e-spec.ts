@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -236,7 +237,12 @@ describeRealDatabase('Phase 4C resource availability and independence (real data
       next();
     });
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, validationError: { target: false, value: false } }));
-    await app.init();
+    if (process.env.CMP_BROWSER_FRONTEND && process.env.GITHUB_ACTIONS === 'true') {
+      app.enableCors({ origin: 'http://127.0.0.1:5173' });
+      await app.listen(3000, '127.0.0.1');
+    } else {
+      await app.init();
+    }
 
     prisma = app.get(PrismaService);
     jwt = app.get(JwtService);
@@ -251,6 +257,41 @@ describeRealDatabase('Phase 4C resource availability and independence (real data
     if (prisma) await cleanup(true);
     if (app) await app.close();
   }, 180_000);
+
+  if (process.env.CMP_BROWSER_FRONTEND && process.env.GITHUB_ACTIONS === 'true') {
+    it('renders the SQL-backed plan comparison in Chromium at four widths', async () => {
+      await new Promise<void>((resolve, reject) => {
+        const child = execFile(process.execPath, ['scripts/tests/live-expert-comparison.cjs'],
+          { timeout: 115_000 }, (error) => error ? reject(error) : resolve());
+        child.stdin?.end(JSON.stringify({
+          access_token: adminToken,
+          user: { id: ids.admin, username: 'p4c_admin', full_name: 'Phase 4C Admin', roles: ['ADMIN'] },
+        }));
+      });
+    }, 120_000);
+  }
+
+  it('validates recommendation filters and restricts plan comparisons to internal roles', async () => {
+    const compare = (query: string, token = coordinatorToken) =>
+      request(app.getHttpServer())
+        .get(`/experts/recommendations?${query}`)
+        .set('Authorization', bearer(token));
+
+    const valid = `plan_id=${ids.planA}&team_role=AUDITOR`;
+    await compare(valid, customerToken).expect(403);
+    await compare('team_role=AUDITOR').expect(400);
+    await compare('plan_id=invalid&team_role=AUDITOR').expect(400);
+    await compare(`${valid}&team_role=TEAM_LEADER`).expect(400);
+    await compare(`plan_id=${ids.planA}&team_role=TECHNICAL_REVIEWER`).expect(400);
+    const response = await compare(valid).expect(200);
+    expect(response.body.plan.id).toBe(ids.planA);
+    expect(response.body.recommendations).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        expert: expect.objectContaining({ id: ids.expert }),
+        competencies: [{ id: ids.competency, standard_code: 'ISO 9001:2015', competency_role: 'LEAD_AUDITOR' }],
+      }),
+    ]));
+  });
 
   it('blocks an inclusive LEAVE overlap, explains the recommendation, and allows non-overlap after cancellation', async () => {
     const created = await request(app.getHttpServer())
@@ -300,7 +341,10 @@ describeRealDatabase('Phase 4C resource availability and independence (real data
     const availableCandidate = available.body.recommendations.find(
       (item: { expert: { id: string } }) => item.expert.id === ids.expert,
     );
-    expect(availableCandidate.eligible).toBe(true);
+    expect(availableCandidate.availability.available).toBe(true);
+    expect(availableCandidate).toMatchObject({ eligible: false, match_status: 'SCOPE_NOT_CONFIGURED',
+      checks: { scope_complete: false, independence_eligible: true },
+      score_components: { missing_coverage_contribution: 0 } });
   });
 
   it('hard-blocks an overlapping OTHER_COMMITMENT at Save/Issue while a non-overlap remains eligible', async () => {
@@ -382,7 +426,10 @@ describeRealDatabase('Phase 4C resource availability and independence (real data
     const availableCandidate = available.body.recommendations.find(
       (item: { expert: { id: string } }) => item.expert.id === ids.expert,
     );
-    expect(availableCandidate.eligible).toBe(true);
+    expect(availableCandidate.availability.available).toBe(true);
+    expect(availableCandidate).toMatchObject({ eligible: false, match_status: 'SCOPE_NOT_CONFIGURED',
+      checks: { scope_complete: false, independence_eligible: true },
+      score_components: { missing_coverage_contribution: 0 } });
     await request(app.getHttpServer())
       .post(`/experts/${ids.expert}/availability/${nonOverlapping.body.id}/cancel`)
       .set('Authorization', bearer(adminToken))
@@ -450,7 +497,10 @@ describeRealDatabase('Phase 4C resource availability and independence (real data
     const candidateB = recommendationB.body.recommendations.find(
       (item: { expert: { id: string } }) => item.expert.id === ids.expert,
     );
-    expect(candidateB.eligible).toBe(true);
+    expect(candidateB.availability.available).toBe(true);
+    expect(candidateB).toMatchObject({ eligible: false, match_status: 'SCOPE_NOT_CONFIGURED',
+      checks: { scope_complete: false, independence_eligible: true },
+      score_components: { missing_coverage_contribution: 0 } });
   });
 
   it('derives workload from real assignment data and server-side issue revalidation blocks TOCTOU', async () => {

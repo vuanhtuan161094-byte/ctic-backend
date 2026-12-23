@@ -183,58 +183,25 @@ export class NotificationsService {
         });
     }
 
-    async getUnreadSummary(
-        userId: string,
-    ) {
-        const [
-            total,
-            critical,
-            warning,
-            info,
-        ] = await Promise.all([
-            this.prisma.notifications.count({
-                where: {
-                    user_id: userId,
-                    status: 'unread',
-                },
-            }),
-
-            this.prisma.notifications.count({
-                where: {
-                    user_id: userId,
-                    status: 'unread',
-                    severity: 'CRITICAL',
-                },
-            }),
-
-            this.prisma.notifications.count({
-                where: {
-                    user_id: userId,
-                    status: 'unread',
-                    severity: 'WARNING',
-                },
-            }),
-
-            this.prisma.notifications.count({
-                where: {
-                    user_id: userId,
-                    status: 'unread',
-                    severity: {
-                        in: [
-                            'INFO',
-                            'NORMAL',
-                        ],
-                    },
-                },
-            }),
-        ]);
-
-        return {
-            total,
-            critical,
-            warning,
-            info,
-        };
+    async getUnreadSummary(userId: string) {
+        // One parameterized statement preserves SQL Server collation and all
+        // original filters. COUNT includes unknown severities in total only.
+        const [summary] = await this.prisma.$queryRaw<Array<{
+            total: number;
+            critical: number;
+            warning: number;
+            info: number;
+        }>>`
+            SELECT COUNT(*) AS total,
+                   COUNT(CASE WHEN severity = N'CRITICAL' THEN 1 END) AS critical,
+                   COUNT(CASE WHEN severity = N'WARNING' THEN 1 END) AS warning,
+                   COUNT(CASE WHEN severity IN (N'INFO', N'NORMAL') THEN 1 END) AS info
+            FROM dbo.notifications
+            WHERE user_id = CAST(${userId} AS uniqueidentifier)
+              AND channel = N'IN_APP'
+              AND status = N'unread'
+        `;
+        return summary;
     }
 
     async findForUser(
@@ -434,7 +401,7 @@ export class NotificationsService {
             await this.prisma.notifications.findFirst({
                 where: {
                     id,
-                    user_id: userId,
+                    user_id: userId, channel: 'IN_APP',
                 },
             });
 
@@ -472,6 +439,7 @@ export class NotificationsService {
                 where: {
                     user_id:
                         userId,
+                    channel: 'IN_APP',
                     status:
                         'unread',
                 },

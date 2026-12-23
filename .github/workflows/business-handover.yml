@@ -1,7 +1,7 @@
 name: CMP Business Handover
 on:
   push:
-    branches: [feature/ux-fix-batch01]
+    branches: [feature/ux-fix-batch01, feature/ctic-recommendation-ux]
     paths:
       - 'handover/business-activation/**'
       - '.github/workflows/business-handover.yml'
@@ -28,8 +28,13 @@ jobs:
           [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $dir 'CMP-HANDOVER.ps1'),[ref]$tokens,[ref]$errors)
           if($errors.Count){$errors | Format-List;throw 'Handover parser failure'}
           $m=Get-Content (Join-Path $dir 'release.json') -Raw | ConvertFrom-Json
-          if($m.backend.sha -cne '9a22a2265e6f1cd9c0afb05cac02caed371f0025' -or $m.frontend.sha -cne '3ec28c47433cc8712ce600350b61da5cac26b265'){throw 'Unexpected runtime pins'}
-          if(@($m.backend.runs).Count -ne 4 -or @($m.frontend.runs).Count -ne 3){throw 'Incomplete gate manifest'}
+          if($m.branch -ceq 'feature/ux-fix-batch01'){
+            if($m.backend.sha -cne '9a22a2265e6f1cd9c0afb05cac02caed371f0025' -or $m.frontend.sha -cne '3ec28c47433cc8712ce600350b61da5cac26b265'){throw 'Unexpected historical runtime pins'}
+            if(@($m.backend.runs).Count -ne 4 -or @($m.frontend.runs).Count -ne 3){throw 'Incomplete historical gate manifest'}
+          }elseif($m.branch -ceq 'feature/ctic-recommendation-ux'){
+            if(@($m.backend.runs).Count -ne 4 -or @($m.frontend.runs).Count -ne 4){throw 'Incomplete candidate gate manifest'}
+            if(@($m.frontend.runs | Where-Object {$_.name -ceq 'CMP Focused Visual QA'}).Count -ne 1){throw 'Focused visual gate missing'}
+          }else{throw 'Unexpected release branch'}
           if(-not(Test-Path (Join-Path $dir 'CMP_HANDOVER.cmd'))){throw 'CMD entrypoint missing'}
       - name: Execute read-only preflight and reject overlapping paths
         shell: powershell
