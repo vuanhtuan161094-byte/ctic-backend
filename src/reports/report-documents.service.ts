@@ -936,6 +936,10 @@ export class ReportDocumentsService {
         );
     }
 
+    async savePhotoSet(id:string,file:Express.Multer.File,expectedCurrent:string,userId:string){
+        return this.documentFilesService.uploadReportPhotoSet(id,file,expectedCurrent,userId);
+    }
+
     async generate(
         id: string,
         format: string,

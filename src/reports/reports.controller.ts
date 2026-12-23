@@ -1,5 +1,8 @@
 import {
     Body,
+    BadRequestException,
+    UploadedFile,
+    UseInterceptors,
     Controller,
     Delete,
     Get,
@@ -22,6 +25,8 @@ import {
     ApiTags,
 } from '@nestjs/swagger';
 
+import { FileInterceptor } from '@nestjs/platform-express';
+import { createSecureUploadOptions, TempUploadCleanupInterceptor } from '../common/upload-security';
 import { JwtAuthGuard } from '../auth/jwt-auth/jwt-auth.guard';
 import { Permissions } from '../auth/permissions.decorator';
 import { PermissionsGuard } from '../auth/permissions.guard';
@@ -317,6 +322,21 @@ export class ReportsController {
             format,
             this.getUserId(request),
         );
+    }
+
+    @Post(':id/photo-set')
+    @Roles('AUDITOR','LEAD_AUDITOR')
+    @Permissions('reports.manage','documents.manage')
+    @UseInterceptors(FileInterceptor('file',createSecureUploadOptions(['.zip'])),new TempUploadCleanupInterceptor())
+    async savePhotoSet(@Param('id') id:string,@Query('expectedCurrent') expectedCurrent:string,
+        @UploadedFile() file:Express.Multer.File,@Req() request:SecurityRequest){
+        const actor=getResourceActor(request),userId=this.getUserId(request);
+        if(!userId)throw new BadRequestException('Không xác định người lưu tập ảnh');
+        await this.resourceAccess.assertEntityAccess({entity_type:'report',entity_id:id},actor);
+        await this.actionAuthorization.assertCanPerformAction({user:actor,actionCode:WORK_ITEM_ACTIONS.AUDIT_EXECUTE,
+            resource:{entityType:'report',entityId:id},assignment:{assignedUserId:actor.userId},workflowState:'OPEN'});
+        await this.reportsService.assertCanManageReport(userId,id);
+        return this.reportDocumentsService.savePhotoSet(id,file,expectedCurrent,userId);
     }
 
     @Get(':id')

@@ -28,6 +28,7 @@ import {
     verifyStoredFileIntegrity,
 } from '../common/upload-security';
 
+import { REPORT_PHOTO_SET, validateReportPhotoSet } from '../common/report-photo-set';
 import { UploadDocumentFileDto } from './dto/upload-document-file.dto';
 import { UploadCustomerCorrectiveActionEvidenceDto } from './dto/upload-customer-corrective-action-evidence.dto';
 import { UploadCustomerOrganizationChangeAttachmentDto } from '../customer-portal/dto/upload-customer-organization-change-attachment.dto';
@@ -690,6 +691,9 @@ export class DocumentFilesService {
             );
         }
 
+        if (dto.document_type.trim().toLowerCase() === REPORT_PHOTO_SET) {
+            throw new BadRequestException('Tập ảnh F.09 phải lưu qua workspace báo cáo');
+        }
         const normalizedEntityType = dto.entity_type
             .trim()
             .toLowerCase()
@@ -1209,6 +1213,34 @@ export class DocumentFilesService {
             return created;
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
         return records.map(record => this.withDownloadUrl(record));
+    }
+
+    /** A whole-set attachment, not a sequence of images replacing one another. */
+    async uploadReportPhotoSet(reportId:string,file:Express.Multer.File,expectedCurrent:string,userId:string) {
+        if(!userId || !expectedCurrent || !file) throw new BadRequestException('Thiếu phiên bản nguồn hoặc tập ảnh');
+        const validated=validateUploadedFile(file,'attachment');
+        if(validated.extension!=='.zip')throw new BadRequestException('Chỉ nhận ZIP tập ảnh');
+        const manifest=validateReportPhotoSet(file.path,reportId);
+        if(manifest.sha256!==validated.sha256)throw new ConflictException('Tập ảnh thay đổi trong lúc xác minh');
+        const promoted=promoteValidatedUpload(file,validated.extension);
+        try{
+            const record=await this.prisma.$transaction(async tx=>{
+                const report=await tx.reports.findUnique({where:{id:reportId},select:{status:true,form_data:true,audit_plan_id:true}});
+                const plan=report?await tx.audit_plans.findUnique({where:{id:report.audit_plan_id},select:{status:true}}):null;
+                let submitted=false;
+                try{submitted=Boolean(report?.form_data&&JSON.parse(report.form_data).workflow?.submitted_at);}catch{throw new BadRequestException('Không đọc được trạng thái báo cáo');}
+                if(!report||plan?.status!=='in_progress'||submitted||['approved','completed','technical_review_completed','ready_for_technical_review','stage1_completed'].includes(report.status??''))throw new ConflictException('Chỉ lưu tập ảnh vào báo cáo đang soạn');
+                const key={entity_type:'report',entity_id:reportId,document_type:REPORT_PHOTO_SET,file_kind:'attachment'};
+                const current=await tx.documentFile.findFirst({where:{...key,is_current:true},select:{id:true}});
+                if((current?.id??'none')!==expectedCurrent)throw new ConflictException('Tập ảnh đã thay đổi. Tải lại hồ sơ trước khi lưu.');
+                const latest=await tx.documentFile.aggregate({where:key,_max:{version_no:true}});
+                await tx.documentFile.updateMany({where:{...key,is_current:true},data:{is_current:false}});
+                const record=await tx.documentFile.create({data:{...key,original_name:'F09-tap-anh-nhap.zip',stored_name:promoted.storedName,file_url:`/uploads/documents/${promoted.storedName}`,mime_type:validated.mimeType,file_size:validated.fileSize,sha256:validated.sha256,version_no:(latest._max.version_no??0)+1,is_current:true,note:`Tập ảnh nháp · ${manifest.count} ảnh · SHA-256 ${manifest.sha256}`,uploaded_by:userId}});
+                await tx.audit_logs.create({data:{user_id:userId,action:'SAVE_F09_PHOTO_SET_DRAFT',entity_type:'report',entity_id:reportId,outcome:'SUCCESS',details_json:JSON.stringify({document_id:record.id,sha256:manifest.sha256,count:manifest.count,previous_id:current?.id??null})}});
+                return record;
+            },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+            return this.withDownloadUrl(record);
+        }catch(error){this.removePhysicalFile(promoted.absolutePath);throw error;}
     }
 
     async findByEntity(
