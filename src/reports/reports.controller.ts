@@ -269,7 +269,7 @@ export class ReportsController {
     @ApiQuery({
         name: 'format',
         required: true,
-        enum: ['docx', 'pdf'],
+        enum: ['docx', 'pdf', 'both'],
         description: 'Định dạng cần sinh',
     })
     @ApiCreatedResponse({

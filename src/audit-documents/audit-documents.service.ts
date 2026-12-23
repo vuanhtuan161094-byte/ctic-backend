@@ -1,12 +1,13 @@
 import {
     BadRequestException,
+    ConflictException,
     ForbiddenException,
     Injectable,
     NotFoundException,
     Optional,
 } from '@nestjs/common';
 
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import {
     existsSync,
     mkdirSync,
@@ -55,7 +56,7 @@ const COUNTED_MANDAY_ROLES = new Set([
 ]);
 
 type JsonObject = Record<string, unknown>;
-type DocumentFormat = 'docx' | 'pdf';
+type DocumentFormat = 'docx' | 'pdf' | 'both';
 
 type OoxmlTemplateEngine = {
     renderDocxTemplate(input: {
@@ -2463,6 +2464,7 @@ export class AuditDocumentsService {
                     ].join(':'),
                     missing_fields: document.missingFields,
                     can_generate: true,
+                    snapshot_sha256: createHash('sha256').update(JSON.stringify(document.snapshot)).digest('hex'),
                     history,
                 };
             }),
@@ -2488,6 +2490,7 @@ export class AuditDocumentsService {
                     'Kế hoạch chưa thuộc một chương trình đánh giá.',
                 ],
                 can_generate: false,
+                snapshot_sha256: null,
                 history: [],
             });
         }
@@ -2509,6 +2512,7 @@ export class AuditDocumentsService {
                     'Hồ sơ chưa có quyết định chỉ định đoàn cấp hồ sơ.',
                 ],
                 can_generate: false,
+                snapshot_sha256: null,
                 history: [],
             });
         }
@@ -2850,6 +2854,7 @@ export class AuditDocumentsService {
         memberId?: string,
         programKey?: string,
         findingId?: string,
+        expectedSnapshot?: string,
     ) {
         const normalizedType = String(documentType ?? '')
             .trim()
@@ -2864,7 +2869,7 @@ export class AuditDocumentsService {
             );
         }
 
-        if (!ALLOWED_FORMATS.has(normalizedFormat)) {
+        if (!ALLOWED_FORMATS.has(normalizedFormat) && !(normalizedFormat === 'both' && normalizedType === 'audit_plan_f05')) {
             throw new BadRequestException(
                 'Định dạng chỉ chấp nhận docx hoặc pdf',
             );
@@ -2898,6 +2903,10 @@ export class AuditDocumentsService {
             throw new BadRequestException(
                 `Không thể sinh tài liệu khi còn thiếu trường bắt buộc: ${document.missingFields.join(', ')}`,
             );
+        }
+        const snapshotHash = createHash('sha256').update(JSON.stringify(document.snapshot)).digest('hex');
+        if (expectedSnapshot !== undefined && (normalizedType !== 'audit_plan_f05' || expectedSnapshot !== snapshotHash)) {
+            throw new ConflictException('Nguồn dữ liệu biểu mẫu đã thay đổi. Kiểm tra lại dữ liệu trước khi xuất.');
         }
         const definition = document.definition;
         const templatePath = normalizedType === 'audit_note_f08' ? null : this.templatePath(definition.templateFile);
@@ -2943,6 +2952,28 @@ export class AuditDocumentsService {
                 ? [this.safeFileSegment(definition.fileNameSuffix)]
                 : []),
         ].join('_');
+
+        if (normalizedFormat === 'both') {
+            try {
+                await this.convertToPdf(docxPath, pdfPath);
+                const base = { entity_type: definition.entityType, entity_id: definition.entityId,
+                    document_type: definition.documentType, uploaded_by: userId ?? null,
+                    note: `${definition.label} · Cặp Word/PDF cùng snapshot SHA-256: ${snapshotHash}` };
+                const documents = await this.documentFilesService.registerGeneratedPair(
+                    { ...base, file_kind: 'generated_docx', original_name: `${sourceName}.docx`, stored_name: docxStoredName,
+                        absolute_path: docxPath, mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+                    { ...base, file_kind: 'generated_pdf', original_name: `${sourceName}.pdf`, stored_name: pdfStoredName,
+                        absolute_path: pdfPath, mime_type: 'application/pdf' },
+                );
+                return { format: normalizedFormat, document_type: normalizedType, form_code: definition.formCode,
+                    label: definition.label, missing_fields: document.missingFields, document: documents[0], documents,
+                    snapshot_sha256: snapshotHash };
+            } catch (error) {
+                if (existsSync(docxPath)) unlinkSync(docxPath);
+                if (existsSync(pdfPath)) unlinkSync(pdfPath);
+                throw error;
+            }
+        }
 
         try {
             let registered;

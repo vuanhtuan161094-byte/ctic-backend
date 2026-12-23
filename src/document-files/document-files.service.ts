@@ -1172,6 +1172,44 @@ export class DocumentFilesService {
         }
     }
 
+    /** PP02 pilot: Word/PDF generated from a single rendered snapshot.
+     * Caller must use the existing generation authorization. No new upload route.
+     */
+    async registerGeneratedPair(word: RegisterGeneratedDocumentInput, pdf: RegisterGeneratedDocumentInput) {
+        const inputs = [word, pdf];
+        if (word.file_kind !== 'generated_docx' || pdf.file_kind !== 'generated_pdf' ||
+            word.entity_type !== pdf.entity_type || word.entity_id !== pdf.entity_id ||
+            word.document_type !== pdf.document_type || word.absolute_path === pdf.absolute_path) {
+            throw new BadRequestException('Cặp Word/PDF không cùng nguồn tài liệu');
+        }
+        const validated = inputs.map(input => validateGeneratedDocument(input.absolute_path, input.original_name, input.mime_type));
+        const records = await this.prisma.$transaction(async tx => {
+            const created = [];
+            for (const [index, input] of inputs.entries()) {
+                const file = validated[index];
+                const key = { entity_type: input.entity_type.trim(), entity_id: input.entity_id,
+                    document_type: input.document_type.trim(), file_kind: input.file_kind };
+                const latest = await tx.documentFile.aggregate({ where: key, _max: { version_no: true } });
+                await tx.documentFile.updateMany({ where: { ...key, is_current: true }, data: { is_current: false } });
+                created.push(await tx.documentFile.create({ data: {
+                    ...key, original_name: file.originalName, stored_name: input.stored_name,
+                    file_url: `/uploads/documents/${input.stored_name}`, mime_type: file.mimeType,
+                    file_size: file.fileSize, sha256: file.sha256, version_no: (latest._max.version_no ?? 0) + 1,
+                    is_current: true, note: input.note?.trim() || null, uploaded_by: input.uploaded_by ?? null,
+                } }));
+            }
+            // Preserve audit evidence atomically with the two generated versions.
+            if (word.uploaded_by) {
+                for (const input of inputs) await tx.audit_logs.create({ data: {
+                    user_id: word.uploaded_by, action: `GENERATE_${input.document_type.toUpperCase()}_${input.file_kind === 'generated_docx' ? 'DOCX' : 'PDF'}`,
+                    entity_type: input.entity_type, entity_id: input.entity_id,
+                } });
+            }
+            return created;
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+        return records.map(record => this.withDownloadUrl(record));
+    }
+
     async findByEntity(
         entityType: string,
         entityId: string,
