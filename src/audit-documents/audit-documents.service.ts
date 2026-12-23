@@ -2464,7 +2464,7 @@ export class AuditDocumentsService {
                     ].join(':'),
                     missing_fields: document.missingFields,
                     can_generate: true,
-                    snapshot_sha256: createHash('sha256').update(JSON.stringify(document.snapshot)).digest('hex'),
+                    snapshot_sha256: createHash('sha256').update(JSON.stringify(document.snapshot)).digest('hex') as string | null,
                     history,
                 };
             }),

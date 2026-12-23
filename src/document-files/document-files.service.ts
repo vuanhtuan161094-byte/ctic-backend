@@ -8,6 +8,7 @@ import {
 
 import {
     Prisma,
+    type DocumentFile,
 } from '@prisma/client';
 
 import {
@@ -1184,7 +1185,7 @@ export class DocumentFilesService {
         }
         const validated = inputs.map(input => validateGeneratedDocument(input.absolute_path, input.original_name, input.mime_type));
         const records = await this.prisma.$transaction(async tx => {
-            const created = [];
+            const created: DocumentFile[] = [];
             for (const [index, input] of inputs.entries()) {
                 const file = validated[index];
                 const key = { entity_type: input.entity_type.trim(), entity_id: input.entity_id,
